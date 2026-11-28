@@ -12,17 +12,18 @@
 namespace {
 int map_key(SDL_Keycode k) {
   switch (k) {
-    case SDLK_UP: case SDLK_LEFT: case SDLK_f: case SDLK_z: return CZ_PREV;
-    case SDLK_DOWN: case SDLK_RIGHT: case SDLK_x: case SDLK_c: case SDLK_e: return CZ_NEXT;
-    case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: case SDLK_6: return CZ_SELECT;
-    case SDLK_ESCAPE: return CZ_BACK;
-    case SDLK_TAB: case SDLK_8: return CZ_TAB_NEXT;
+    case SDLK_UP: case SDLK_f: return CZ_PREV;
+    case SDLK_DOWN: case SDLK_x: return CZ_NEXT;
+    case SDLK_LEFT: case SDLK_z: return CZ_BACK;
+    case SDLK_RIGHT: case SDLK_c: case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: return CZ_SELECT;
+    case SDLK_ESCAPE: case SDLK_4: return CZ_HOME;
+    case SDLK_5: return CZ_TAB2;
+    case SDLK_6: return CZ_TAB3;
+    case SDLK_7: return CZ_TAB4;
+    case SDLK_8: return CZ_MODE_NEXT;
     case SDLK_1: return CZ_TAB1;
     case SDLK_2: return CZ_TAB2;
     case SDLK_3: return CZ_TAB3;
-    case SDLK_4: return CZ_PREV;
-    case SDLK_5: return CZ_NEXT;
-    case SDLK_7: return CZ_TAB4;
     case SDLK_h: return CZ_HOME;
     case SDLK_RIGHTBRACKET: case SDLK_m: return CZ_MODE_NEXT;
     case SDLK_LEFTBRACKET: return CZ_MODE_PREV;

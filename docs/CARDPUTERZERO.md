@@ -8,12 +8,12 @@ The ESP32 install, signing and release steps are unchanged. Follow
 
 ## Install
 
-The on-screen label is `0.3.1-cz-test2`. The Debian package is `0.3.1-3`,
-which apt treats as newer than both `0.3.1` and `0.3.1-2`. This batch does
-not publish a tag or a GitHub release. Install the local package:
+The on-screen label is `0.3.1-cz-test3`, on MENU → Info. The Debian package
+is `0.3.1-4`, which apt treats as newer than `0.3.1-3`. Install the local
+package, then log in again so group `audio` applies:
 
 ```sh
-sudo apt install ./cyd32_0.3.1-3_arm64.deb
+sudo apt install ./cyd32_0.3.1-4_arm64.deb
 ```
 
 The icon appears in the carousel. `Q`, or Esc on the SONAR screen, returns

@@ -42,49 +42,46 @@ host shims. `hw.cpp`, `scanner.cpp`, the OTA files and `ui.cpp` are not linked.
 
 | Key | Linux code | Action |
 | --- | --- | --- |
-| Fn+F, or F | `KEY_UP` 103, `KEY_F` 33 | previous contact, menu row or creature button |
-| Fn+X, or X | `KEY_DOWN` 108, `KEY_X` 45 | next |
-| Fn+Z, or Z | `KEY_LEFT` 105, `KEY_Z` 44 | previous |
-| Fn+C, or C | `KEY_RIGHT` 106, `KEY_C` 46 | next |
-| Fn+E, or E | `KEY_NEXTSONG` 163, `KEY_E` 18 | next. The v5 keymap's up arrow is F, not E |
-| Enter / Space / 6 | confirm | open the row, PET or FEED, or cycle a source |
-| 1 2 3 | SONAR, DASH, CREA | |
-| 4 5 | previous / next | the keys under the panel, no Fn |
-| 7 | MENU | |
-| 8 / Tab | next page | |
-| Esc | back | |
-| H | SONAR | |
-| [ ] or M | previous / next mode | |
-| B | toggle the proximity beep | |
-| A | ABOUT (from DASH, A is also the last row) | |
+| F, or Fn+F | `KEY_F` 33, `KEY_UP` 103 | up |
+| X, or Fn+X | `KEY_X` 45, `KEY_DOWN` 108 | down |
+| Z, or Fn+Z | `KEY_Z` 44, `KEY_LEFT` 105 | back one level |
+| C, or Fn+C, or Enter | `KEY_C` 46, `KEY_RIGHT` 106 | select |
+| 4, or Esc | `KEY_4` 5, `KEY_ESC` 1 | sonar, from any menu depth |
+| 5 6 7 | `KEY_5` `KEY_6` `KEY_7` | DASH, CREA, MENU |
+| 8 | `KEY_8` 9 | sonar filter: ALL, WIFI, BT, FLOCK, DRONE |
+| [ ] or M | previous / next filter | |
+| B | toggle sound | |
 | Q | leave the app and return to the carousel | |
-| Esc on SONAR | same exit. Esc on any other screen goes back | |
 
 The Fn layer comes from `linux,keymap2` in the v5 overlay
 (`cardputerzero-v5-overlay.dts`). Moving a contact does not rebuild the
-sonar, so the sweep keeps going. The build label `0.3.1-cz-test2` is drawn
-in amber at the right of the tab row and again on ABOUT. The top line names
-the Wi-Fi interface and the Bluetooth adapter actually in use (`wlan1 hci0`,
-`wlan0 hci0`, `no wifi hci0`). It does not say AWUS while the built-in chip
-is the source. The Fn key itself (`KEY_DVD` 389) is ignored.
+sonar, so the sweep keeps going. The four tabs sit on the centres of keys
+4–7 (x = 60, 116, 172, 228). The version is not on that bar. `0.3.1-cz-test3`
+is on MENU → Info. The top line is the sonar filter (`ALL`, `WIFI`, `BT`,
+`FLOCK`, `DRONE`) and the interface actually in use. `mute` appears there
+only when sound is off. The Fn key itself (`KEY_DVD` 389) is ignored.
+Plain Z/X/C/F are arrows except inside a text field, and this UI has none.
 
-MENU adds WIFI SRC (`auto`, `dongle`, `builtin`), BT SRC (`auto`, `builtin`,
-`usb`) and a GPS row. Auto Wi-Fi uses the mt7921u dongle when it is present
-and otherwise a passive `iw` scan of `wlan0`. Auto Bluetooth uses the built-in
-controller and otherwise a USB controller. Forcing the dongle when it is
-absent does not fall back. The built-in CYW43439 is never set to monitor.
-GPS is a presence check for NMEA 0183 at 9600 8N1 on a Grove or USB serial
-node. A missing module stays `absent` and the app keeps running. The HCI
-UART is not opened.
+MENU → Sources cycles WIFI SRC (`auto`, `dongle`, `builtin`) and BT SRC
+(`auto`, `builtin`, `usb`) and shows the GPS row. Auto Wi-Fi uses the mt7921u
+dongle when it is present and otherwise a passive `iw` scan of `wlan0`. Auto
+Bluetooth uses the built-in controller and otherwise a USB controller. Forcing
+the dongle when it is absent does not fall back. The built-in CYW43439 is
+never set to monitor. GPS is a presence check for NMEA 0183 at 9600 8N1 on a
+Grove or USB serial node. A missing module stays `absent` and the app keeps
+running. The HCI UART is not opened.
 
-Modes are ALL, WIFI, BLE, RID, FLOCK, TRK, META. DASH views are WIFI, BLE,
-RID, TAGGED, LOG. Wardrive is a RAM log. microSD is the system disk and is
-not written. MENU → OTA says "Linux update, later." There is no GRID screen
-and no TORPEDO screen.
+Key 8 cycles ALL, WIFI, BT, FLOCK, DRONE. DASH views stay WIFI, BLE, RID,
+TAGGED, LOG. Wardrive is a RAM log under MENU → Info. microSD is the system
+disk and is not written. MENU → Info → Update says "Linux update, later."
+There is no GRID screen and no TORPEDO screen.
 
-BEEP follows `prox_beep.h` (silent below -50 dBm, 1000 ms at -50, 150 ms at
-or above -42). The panel has no documented speaker, so the cadence is a flash
-on the header. Bearing is drawn as an indicative angle and is not logged.
+Sound follows `prox_beep.h` (silent below -50 dBm, 1000 ms at -50, 150 ms at
+or above -42) and is on by default. The tone goes to the ES8389 ALSA card,
+which drives the AW8737A speaker when no headphone is plugged in. The panel
+still flashes on the same cadence. The first install and every upgrade add
+the session user to group `audio`. A new login is required before
+`/dev/snd` opens. Bearing is drawn as an indicative angle and is not logged.
 
 ## Build
 
@@ -173,7 +170,7 @@ One package. It registers CYD32 with APPLaunch. Do not stop LightDM and do
 not stop the launcher to install or to open the app.
 
 ```sh
-sudo apt install ./cyd32_0.3.1-3_arm64.deb
+sudo apt install ./cyd32_0.3.1-4_arm64.deb
 ```
 
 `postinst` creates the system user `cyd32`, installs the helper as
@@ -189,8 +186,8 @@ icon within a few seconds. If it does not:
 systemctl --user restart APPLaunch
 ```
 
-Open CYD32 from the carousel. `Q`, or Esc while SONAR is showing, returns
-there. A long Esc is the launcher's own exit (SIGTERM, then SIGKILL). The
+Open CYD32 from the carousel. `Q` returns there. Esc and key 4 jump to the
+sonar. A long Esc is the launcher's own exit (SIGTERM, then SIGKILL). The
 framebuffer is cleared on the way out. The keypad is opened at
 `/dev/input/cardputer-zero-internal` when that node exists, then by the
 `tca8418` name, then the official by-path node. Nothing in this process
@@ -205,11 +202,12 @@ sudo apt purge cyd32   # also deletes the cyd32 user and group
 
 On the first install only, `postinst` adds the installing account to
 group `cyd32` when `SUDO_USER` is set and that uid is at least 1000. If
-`SUDO_USER` is empty and `pi` exists, it adds `pi`. An upgrade adds
-nobody. Otherwise it prints the `usermod` command and adds nobody. A new
-login session is needed before that account can execute the helper. That
-one-account grant is the only change beyond the reviewed layout
-(unprivileged UI, helper `0750` `root:cyd32`, `setcap` only). It is not a
+`SUDO_USER` is empty and `pi` exists, it adds `pi`. An upgrade does not
+add anyone else to `cyd32`. The same account is added to group `audio`
+on every configure, including upgrades, so the UI can open `/dev/snd`.
+Otherwise it prints the `usermod` command and adds nobody. A new login
+session is needed before either group applies. The helper stays
+`0750` `root:cyd32` with `cap_net_admin,cap_net_raw` only. It is not a
 socket service and not `DynamicUser`.
 
 `packaging/cyd32-cardputer.service` is not installed. Enabling it beside
