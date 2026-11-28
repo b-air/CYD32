@@ -12,6 +12,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 set(CYD32_REPO "${CMAKE_CURRENT_SOURCE_DIR}/..")
+set(CYD32_APP_LABEL "0.3.1-cz-test2")
 execute_process(COMMAND git -C "${CYD32_REPO}" describe --tags --always --dirty
                 OUTPUT_VARIABLE CYD32_VER OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
 execute_process(COMMAND git -C "${CYD32_REPO}" rev-parse --short=12 HEAD
@@ -46,7 +47,8 @@ add_library(cyd32-radio STATIC
   src/radio/channels.cpp
   src/radio/mgmt.cpp
   src/radio/ble.cpp
-  src/radio/hci_find.cpp)
+  src/radio/hci_find.cpp
+  src/radio/scan_iw.cpp)
 target_include_directories(cyd32-radio PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/radio")
 target_link_libraries(cyd32-radio PUBLIC cyd32-core)
 
@@ -57,7 +59,7 @@ add_executable(cyd32-awus-helper
   src/radio/ble_sock.cpp)
 target_link_libraries(cyd32-awus-helper PRIVATE cyd32-radio)
 
-add_executable(cyd32-radio-test src/test_radio.cpp)
+add_executable(cyd32-radio-test src/test_radio.cpp src/gps.cpp)
 target_link_libraries(cyd32-radio-test PRIVATE cyd32-radio)
 
 enable_testing()
@@ -126,6 +128,8 @@ if(CYD32_BUILD_UI)
   endif()
   add_executable(cyd32-ui
     ${CYD32_UI_MAIN}
+    src/keys.cpp
+    src/gps.cpp
     src/app.cpp
     src/live.cpp
     src/creature_view.cpp
@@ -138,7 +142,7 @@ if(CYD32_BUILD_UI)
     ${CYD32_REPO}/src/creatures/cyd32_krabbi.c
     ${CYD32_REPO}/src/creatures/cyd32_poulpi.c)
   target_include_directories(cyd32-ui PRIVATE "${CYD32_REPO}/include" "${CMAKE_CURRENT_SOURCE_DIR}/host-shim")
-  target_compile_definitions(cyd32-ui PRIVATE "CYD32_CZ_VERSION=\"${CYD32_VER}\"" "CYD32_CZ_COMMIT=\"${CYD32_COMMIT}\"")
+  target_compile_definitions(cyd32-ui PRIVATE "CYD32_CZ_VERSION=\"${CYD32_APP_LABEL}\"" "CYD32_CZ_COMMIT=\"${CYD32_COMMIT}\"")
   target_link_libraries(cyd32-ui PRIVATE lvgl cyd32-radio m)
   if(CYD32_LV_SDL)
     target_link_libraries(cyd32-ui PRIVATE ${CYD32_SDL_LIB})

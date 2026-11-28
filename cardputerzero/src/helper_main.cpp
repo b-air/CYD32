@@ -180,20 +180,62 @@ int serve() {
           else if (!session.hop(mhz, err)) std::cout << "ERR " << err << "\n";
           else std::cout << "OK " << mhz << "\n";
           std::cout << std::flush;
-        } else if (cmd == "BLE") {
-          if (!session.armed() || armed_if.empty()) {
-            std::cout << "ERR not armed\n" << std::flush;
+        } else if (cmd == "PORTS") {
+          const auto d = cz::detect_ifaces(kSys);
+          const std::string builtin = cz::find_builtin_wifi(d);
+          const std::string bt = cz::find_internal_hci(kSys);
+          const std::string usb = cz::find_usb_hci(kSys);
+          auto dash = [](const std::string &s) { return s.empty() ? std::string("-") : s; };
+          std::cout << "PORTS dongle=" << dash(d.chosen) << " builtin=" << dash(builtin)
+                    << " bt=" << dash(bt) << " usb=" << dash(usb) << "\n" << std::flush;
+        } else if (cmd.compare(0, 6, "WSCAN ") == 0) {
+          std::string ifn = cmd.substr(6);
+          while (!ifn.empty() && ifn.back() == ' ') ifn.pop_back();
+          const auto d = cz::detect_ifaces(kSys);
+          std::string why;
+          if (!cz::builtin_scan_allowed(d, ifn, why)) {
+            std::cout << "ERR " << why << "\n" << std::flush;
+            continue;
+          }
+          const cz::Cmd scan = cz::plan_builtin_scan(ifn);
+          for (const auto &a : scan.argv)
+            if (a == "monitor" || a == "type") {
+              std::cout << "ERR scan plan touched the interface type\n" << std::flush;
+              why = "bad";
+              break;
+            }
+          if (!why.empty()) continue;
+          std::string out, err;
+          if (ex->run(scan.argv, out, err) != 0) {
+            std::cout << "ERR iw scan\n" << std::flush;
+            continue;
+          }
+          std::vector<cz::Bss> rows;
+          cz::parse_iw_scan(out, rows);
+          for (const auto &b : rows) {
+            std::cout << "BSS " << hex_of(b.mac, 6) << " " << (int)b.rssi << " " << b.mhz << "\n";
+          }
+          std::cout << "END " << rows.size() << "\n" << std::flush;
+        } else if (cmd == "BLE" || cmd.compare(0, 4, "BLE ") == 0 || cmd == "BLEOFF") {
+          if (cmd == "BLEOFF") {
+            if (bfd >= 0) { cz::close_passive_hci(bfd); bfd = -1; }
+            std::cout << "OK\n" << std::flush;
+            continue;
+          }
+          std::string want;
+          if (cmd == "BLE") want = cz::find_internal_hci(kSys);
+          else want = cmd.substr(4);
+          while (!want.empty() && want.front() == ' ') want.erase(want.begin());
+          const std::string internal = cz::find_internal_hci(kSys);
+          const std::string usb = cz::find_usb_hci(kSys);
+          if (!cz::hci_name_ok(want) || (want != internal && want != usb)) {
+            std::cout << "ERR no hci\n" << std::flush;
             continue;
           }
           std::string err;
-          const std::string hci = cz::find_internal_hci(kSys);
-          if (hci.empty()) std::cout << "ERR no internal hci\n";
-          else {
-            if (bfd >= 0) { cz::close_passive_hci(bfd); bfd = -1; }
-            bfd = cz::open_passive_hci(hci, err);
-            std::cout << (bfd < 0 ? "ERR " + err : "OK " + hci) << "\n";
-          }
-          std::cout << std::flush;
+          if (bfd >= 0) { cz::close_passive_hci(bfd); bfd = -1; }
+          bfd = cz::open_passive_hci(want, err);
+          std::cout << (bfd < 0 ? "ERR " + err : "OK " + want) << "\n" << std::flush;
         } else if (cmd == "STOP") {
           if (pfd >= 0) { close(pfd); pfd = -1; }
           if (bfd >= 0) { cz::close_passive_hci(bfd); bfd = -1; }

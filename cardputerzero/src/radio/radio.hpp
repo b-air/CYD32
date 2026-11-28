@@ -81,6 +81,17 @@ std::vector<Cmd> plan_arm(const SavedLink &s);
 std::vector<Cmd> plan_restore(const SavedLink &s);
 Cmd plan_hop(const std::string &ifname, int mhz);
 bool arm_allowed(const DetectResult &d, const std::string &ifname, std::string &why);
+// Passive managed scan of the built-in brcmfmac chip. Never sets monitor mode.
+std::string find_builtin_wifi(const DetectResult &d);
+bool builtin_scan_allowed(const DetectResult &d, const std::string &ifname, std::string &why);
+Cmd plan_builtin_scan(const std::string &ifname);
+
+struct Bss {
+  uint8_t mac[6] = {};
+  int8_t rssi = 0;
+  uint16_t mhz = 0;
+};
+int parse_iw_scan(const std::string &text, std::vector<Bss> &out);
 
 class Session {
  public:
@@ -103,6 +114,7 @@ const std::vector<Chan> &hop_table();
 
 bool parse_monitor_frame(const uint8_t *p, size_t n, RxFrame &out);
 void ingest_frame(const RxFrame &f);  // hashes the address, then det::report
+void ingest_bss(const uint8_t mac[6], int8_t rssi, uint16_t mhz);
 uint16_t lookup_mhz(uint32_t id);
 
 bool parse_le_adv_report(const uint8_t *evt, size_t n, std::vector<AdvReport> &out);
@@ -111,6 +123,8 @@ HciCmd le_set_scan_enable(bool on);
 void ingest_adv(const AdvReport &a);
 
 std::string find_internal_hci(const std::string &sys_root);
+std::string find_usb_hci(const std::string &sys_root);
+bool hci_name_ok(const std::string &name);
 
 // Later coprocessor. No firmware in this tree.
 struct C5Backend {

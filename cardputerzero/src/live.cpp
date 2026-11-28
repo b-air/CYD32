@@ -4,6 +4,7 @@
 #include "live.hpp"
 #include "radio.hpp"
 #include "Arduino.h"
+#include <cstdlib>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -17,8 +18,11 @@ pid_t child = -1;
 std::string pending, status = "SIM";
 bool up = false;
 size_t hop_i = 0;
-uint32_t next_hop = 0;
+uint32_t next_hop = 0, next_scan = 0;
 bool skip6 = false;
+int wifi_pick = 0, bt_pick = 0;  // 0 auto, 1 dongle/usb, 2 built-in
+std::string dongle_if, builtin_if, bt_builtin, bt_usb, wifi_now, bt_now;
+bool using_dongle = false;
 
 int nyb(char c) {
   if (c >= '0' && c <= '9') return c - '0';
@@ -84,6 +88,98 @@ bool transact(const std::string &cmd, std::string &reply, int timeout_ms) {
   }
   return false;
 }
+std::string field_of(const std::string &line, const char *key) {
+  const auto p = line.find(key);
+  if (p == std::string::npos) return "";
+  const size_t b = p + strlen(key);
+  const auto e = line.find(' ', b);
+  const std::string v = line.substr(b, e == std::string::npos ? std::string::npos : e - b);
+  return v == "-" ? "" : v;
+}
+void note_status() {
+  const std::string wifi = wifi_now.empty() ? "no wifi" : wifi_now;
+  const std::string bt = bt_now.empty() ? "no bt" : bt_now;
+  status = wifi + " " + bt;
+}
+bool want_dongle() {
+  if (wifi_pick == 1) return true;
+  if (wifi_pick == 2) return false;
+  return !dongle_if.empty();
+}
+std::string want_bt() {
+  if (bt_pick == 1) return bt_usb;
+  if (bt_pick == 2) return bt_builtin;
+  return !bt_builtin.empty() ? bt_builtin : bt_usb;
+}
+void apply_radio() {
+  std::string reply;
+  const bool dongle = want_dongle() && !dongle_if.empty();
+  const std::string bt = want_bt();
+  if (using_dongle && (!dongle || wifi_now != dongle_if)) {
+    transact("RESTORE", reply, 4000);
+    using_dongle = false;
+    wifi_now.clear();
+  }
+  if (dongle && !using_dongle) {
+    if (transact("ARM " + dongle_if, reply, 4000) && reply.compare(0, 2, "OK") == 0) {
+      transact("OPEN", reply, 1500);
+      using_dongle = true;
+      wifi_now = dongle_if;
+      next_hop = millis() + 125;
+      hop_i = 0;
+    } else {
+      using_dongle = false;
+      wifi_now.clear();
+    }
+  } else if (!dongle) {
+    wifi_now = (!want_dongle() || dongle_if.empty()) && !builtin_if.empty() && wifi_pick != 1 ? builtin_if : "";
+    if (wifi_pick == 2) wifi_now = builtin_if;
+    if (wifi_pick == 0 && dongle_if.empty()) wifi_now = builtin_if;
+    if (wifi_pick == 1) wifi_now.clear();
+    next_scan = millis();
+  }
+  if (bt.empty()) {
+    transact("BLEOFF", reply, 800);
+    bt_now.clear();
+  } else if (!transact("BLE " + bt, reply, 1500) || reply.compare(0, 2, "OK") != 0) {
+    bt_now.clear();
+  } else {
+    bt_now = bt;
+  }
+  note_status();
+}
+bool collect_scan(int timeout_ms) {
+  const uint32_t end = millis() + (uint32_t)timeout_ms;
+  while ((int32_t)(millis() - end) < 0) {
+    read_some();
+    std::string line;
+    bool any = false;
+    while (take_line(line)) {
+      any = true;
+      if (line.compare(0, 4, "BSS ") == 0) {
+        const std::string rest = line.substr(4);
+        const auto s1 = rest.find(' ');
+        const auto s2 = s1 == std::string::npos ? std::string::npos : rest.find(' ', s1 + 1);
+        if (s1 == std::string::npos || s2 == std::string::npos || rest.size() < 12) continue;
+        uint8_t mac[6];
+        bool ok = true;
+        for (int i = 0; i < 6; i++) {
+          const int hi = nyb(rest[i * 2]), lo = nyb(rest[i * 2 + 1]);
+          if (hi < 0 || lo < 0) { ok = false; break; }
+          mac[i] = (uint8_t)((hi << 4) | lo);
+        }
+        if (!ok) continue;
+        cz::ingest_bss(mac, (int8_t)atoi(rest.c_str() + s1 + 1), (uint16_t)atoi(rest.c_str() + s2 + 1));
+      } else if (line.compare(0, 4, "END ") == 0 || line.compare(0, 4, "ERR ") == 0) {
+        return line.compare(0, 4, "END ") == 0;
+      } else if (line.compare(0, 6, "FRAME ") == 0 || line.compare(0, 4, "ADV ") == 0) {
+        ingest_line(line);
+      }
+    }
+    if (!any) usleep(2000);
+  }
+  return false;
+}
 }  // namespace
 
 bool live_start(const std::string &helper, const std::string &sysfs, std::string &err) {
@@ -107,22 +203,18 @@ bool live_start(const std::string &helper, const std::string &sysfs, std::string
   fcntl(from_child, F_SETFL, O_NONBLOCK);
   std::string reply;
   if (!transact("DETECT", reply, 1500)) { err = "helper did not answer DETECT"; status = err; live_stop(); return false; }
-  if (reply.compare(0, 7, "CHOSEN ") != 0) { err = reply.empty() ? "no AWUS" : reply; status = err; live_stop(); return false; }
-  const std::string rest = reply.substr(7);
-  const auto sp = rest.find(' ');
-  const std::string ifname = sp == std::string::npos ? rest : rest.substr(0, sp);
-  if (!transact("ARM " + ifname, reply, 4000) || reply.compare(0, 2, "OK") != 0) {
-    err = reply.empty() ? "arm failed" : reply;
+  if (!transact("PORTS", reply, 1500) || reply.compare(0, 6, "PORTS ") != 0) {
+    err = "helper did not answer PORTS";
     status = err;
     live_stop();
     return false;
   }
-  transact("OPEN", reply, 1500);
-  transact("BLE", reply, 1500);
-  status = "AWUS " + ifname;
+  dongle_if = field_of(reply, "dongle=");
+  builtin_if = field_of(reply, "builtin=");
+  bt_builtin = field_of(reply, "bt=");
+  bt_usb = field_of(reply, "usb=");
   up = true;
-  next_hop = millis() + 125;
-  hop_i = 0;
+  apply_radio();
   err.clear();
   return true;
 }
@@ -131,20 +223,33 @@ void live_poll() {
   if (!up) return;
   read_some();
   std::string line;
-  while (take_line(line)) ingest_line(line);
-  if ((int32_t)(millis() - next_hop) < 0) return;
-  next_hop = millis() + 125;
-  const auto &table = cz::hop_table();
-  if (table.empty()) return;
-  for (size_t n = 0; n < table.size(); n++) {
-    const auto &ch = table[hop_i++ % table.size()];
-    if (skip6 && ch.band == 60) continue;
-    std::string reply;
-    if (!transact("HOP " + std::to_string(ch.mhz), reply, 400)) break;
-    if (reply.compare(0, 2, "OK") == 0) break;
-    if (ch.band == 60) { skip6 = true; status += " (6 GHz hop failed)"; }
-    break;
+  while (take_line(line)) {
+    if (line.compare(0, 4, "BSS ") == 0) continue;
+    ingest_line(line);
   }
+  if (using_dongle) {
+    if ((int32_t)(millis() - next_hop) < 0) return;
+    next_hop = millis() + 125;
+    const auto &table = cz::hop_table();
+    if (table.empty()) return;
+    for (size_t n = 0; n < table.size(); n++) {
+      const auto &ch = table[hop_i++ % table.size()];
+      if (skip6 && ch.band == 60) continue;
+      std::string reply;
+      if (!transact("HOP " + std::to_string(ch.mhz), reply, 400)) break;
+      if (reply.compare(0, 2, "OK") == 0) break;
+      if (ch.band == 60) { skip6 = true; note_status(); status += " 6ghz-skip"; }
+      break;
+    }
+    return;
+  }
+  if (wifi_now.empty() || wifi_now == dongle_if) return;
+  if ((int32_t)(millis() - next_scan) < 0) return;
+  next_scan = millis() + 12000;
+  if (to_child < 0) return;
+  const std::string msg = "WSCAN " + wifi_now + "\n";
+  if (write(to_child, msg.data(), msg.size()) != (ssize_t)msg.size()) return;
+  collect_scan(7000);
 }
 
 void live_stop() {
@@ -166,3 +271,26 @@ void live_stop() {
 
 void live_set_status(const std::string &s) { if (!s.empty()) status = s; }
 const char *live_status() { return status.c_str(); }
+bool live_radio_up() { return up; }
+const char *live_wifi_src() {
+  if (wifi_pick == 1) return "dongle";
+  if (wifi_pick == 2) return "builtin";
+  return "auto";
+}
+const char *live_bt_src() {
+  if (bt_pick == 1) return "usb";
+  if (bt_pick == 2) return "builtin";
+  return "auto";
+}
+bool live_set_wifi_src(int which) {
+  if (!up || which < 0 || which > 2) return false;
+  wifi_pick = which;
+  apply_radio();
+  return true;
+}
+bool live_set_bt_src(int which) {
+  if (!up || which < 0 || which > 2) return false;
+  bt_pick = which;
+  apply_radio();
+  return true;
+}
