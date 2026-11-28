@@ -25,6 +25,19 @@ if [ "${1:-}" = "configure" ] && [ -z "${2:-}" ]; then
     echo "cyd32: add the session user to group cyd32 by hand (usermod -a -G cyd32 USER)" >&2
   fi
 fi
+# The UI opens /dev/snd as the session user. Those nodes are group audio,
+# which can also record from the microphone. CYD32 never records.
+# First install only, same as the cyd32 grant. A new login is required.
+# An upgrade does not add the group: usermod -a -G audio USER
+if [ "${1:-}" = "configure" ] && [ -z "${2:-}" ] && getent group audio >/dev/null 2>&1; then
+  u="${SUDO_USER:-}"
+  [ -z "$u" ] && getent passwd pi >/dev/null 2>&1 && u=pi
+  if [ -n "$u" ] && [ "$(id -u "$u" 2>/dev/null || echo 0)" -ge 1000 ]; then
+    usermod -a -G audio "$u"
+  else
+    echo "cyd32: add the session user to group audio by hand (usermod -a -G audio USER)" >&2
+  fi
+fi
 # Replace the v0.3.0-cz-test1 copies that were installed by hand.
 rm -f /usr/local/bin/cyd32-ui /usr/local/bin/cyd32-awus-helper
 exit 0

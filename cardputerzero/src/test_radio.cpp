@@ -4,6 +4,7 @@
 // the passive BLE command bytes. No dongle and no transmit.
 #include "gps.hpp"
 #include "radio.hpp"
+#include "tone.hpp"
 #include "mbedtls/sha256.h"
 #include "privacy.h"
 #include "detections.h"
@@ -149,6 +150,10 @@ static void test_detect(const fs::path &sys) {
   CHECK(rows[0].rssi == -40 && rows[0].mhz == 2437);
   const GpsView gps = gps_view();
   CHECK(gps.code != nullptr && gps.code[0] != 0);
+  const char *cards = " 0 [vc4hdmi        ]: vc4-hdmi\n 1 [es8389          ]: simple-card - es8389\n";
+  CHECK(tone_pick_card(cards) == 1);
+  CHECK(tone_pick_card(" 0 [Headphones     ]: bcm2835\n") == 0);
+  CHECK(tone_pick_card("") == -1);
 }
 
 static bool only_tools(const std::vector<std::string> &argv) {

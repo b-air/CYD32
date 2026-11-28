@@ -8,18 +8,24 @@ The ESP32 install, signing and release steps are unchanged. Follow
 
 ## Install
 
-The on-screen label is `0.3.1-cz-test2`. The Debian package is `0.3.1-3`,
-which apt treats as newer than both `0.3.1` and `0.3.1-2`. This batch does
-not publish a tag or a GitHub release. Install the local package:
+The on-screen label is `0.3.1-cz-test3`, on MENU → Info. The Debian package
+is `0.3.1-4`, which apt treats as newer than `0.3.1-3`. Install the local
+package, then log in again so group `audio` applies:
 
 ```sh
-sudo apt install ./cyd32_0.3.1-3_arm64.deb
+sudo apt install ./cyd32_0.3.1-4_arm64.deb
 ```
 
 The icon appears in the carousel. `Q`, or Esc on the SONAR screen, returns
-there. The first install adds the installing account (or `pi`) to group
-`cyd32` when that uid is at least 1000. A new login session is required
-before that account can run the radio helper.
+there. The first install adds the installing account (or `pi`) to groups
+`cyd32` and `audio` when that uid is at least 1000. An upgrade adds nobody.
+Group `audio` can also record from the microphone. CYD32 is receive-only
+and never records. A new login session is required before that account can
+run the radio helper or open `/dev/snd`. If the account was not added:
+
+```sh
+sudo usermod -a -G audio USER
+```
 
 ## SSH test
 

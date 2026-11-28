@@ -12,7 +12,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 set(CYD32_REPO "${CMAKE_CURRENT_SOURCE_DIR}/..")
-set(CYD32_APP_LABEL "0.3.1-cz-test2")
+set(CYD32_APP_LABEL "0.3.1-cz-test3")
 execute_process(COMMAND git -C "${CYD32_REPO}" describe --tags --always --dirty
                 OUTPUT_VARIABLE CYD32_VER OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
 execute_process(COMMAND git -C "${CYD32_REPO}" rev-parse --short=12 HEAD
@@ -59,7 +59,7 @@ add_executable(cyd32-awus-helper
   src/radio/ble_sock.cpp)
 target_link_libraries(cyd32-awus-helper PRIVATE cyd32-radio)
 
-add_executable(cyd32-radio-test src/test_radio.cpp src/gps.cpp)
+add_executable(cyd32-radio-test src/test_radio.cpp src/gps.cpp src/tone.cpp)
 target_link_libraries(cyd32-radio-test PRIVATE cyd32-radio)
 
 enable_testing()
@@ -130,6 +130,7 @@ if(CYD32_BUILD_UI)
     ${CYD32_UI_MAIN}
     src/keys.cpp
     src/gps.cpp
+    src/tone.cpp
     src/app.cpp
     src/live.cpp
     src/creature_view.cpp

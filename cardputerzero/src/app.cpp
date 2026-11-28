@@ -6,6 +6,7 @@
 #include "creature_view.hpp"
 #include "gps.hpp"
 #include "live.hpp"
+#include "tone.hpp"
 #include "radio.hpp"
 #include "Arduino.h"
 #include "bearing.h"
@@ -21,9 +22,12 @@
 #include "ui_feed.h"
 #include "ui_radar.h"
 #include "lvgl.h"
+#include <fcntl.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <string>
+#include <sys/stat.h>
 #include <unistd.h>
 #ifndef CYD32_CZ_VERSION
 #define CYD32_CZ_VERSION "dev"
@@ -36,8 +40,11 @@ namespace czui {
 enum Page { PG_SONAR, PG_DASH, PG_CREA, PG_MENU, PG_DETAIL, PG_WARD, PG_ABOUT, PG_UPDATE };
 constexpr int kW = 320, kH = 170, kHead = 16, kTabs = 22;
 Page page = PG_SONAR, back = PG_SONAR;
+enum MenuLv { MN_ROOT, MN_MODE, MN_SRC, MN_SOUND, MN_INFO };
 int focus = 0, sonar_i = -1, wifi_src = 0, bt_src = 0;
-bool beep_on = false, have_pin = false, sim = true, quit = false;
+MenuLv menu_lv = MN_ROOT;
+bool beep_on = true, have_pin = false, sim = true, quit = false;
+lv_obj_t *help_box = nullptr;
 uint32_t pin = 0, beep_at = 0, flash_until = 0;
 det::Cat mode = det::CAT_ALL;
 uic::View view = uic::V_WIFI;
@@ -82,11 +89,6 @@ lv_obj_t *lab(lv_obj_t *p, const char *t, int x, int y, const lv_font_t *f, uint
   return o;
 }
 
-void short_ver(char *out, size_t n) {
-  snprintf(out, n, "%s", CYD32_CZ_VERSION[0] ? CYD32_CZ_VERSION : "dev");
-}
-int menu_rows() { return uic::kMenuN + 3; }
-
 void contact_text(char *b, size_t n) {
   snprintf(b, n, "no contact");
   if (!have_shown) return;
@@ -105,12 +107,87 @@ void refresh_side() {
   lv_label_set_text(side, b);
 }
 
+void paint_sonar();
+void refresh_side();
+void open_page(Page p);
+const char *mode_label(det::Cat c) {
+  switch (c) {
+    case det::CAT_ALL: return "ALL";
+    case det::CAT_WIFI: return "WIFI";
+    case det::CAT_BLE: return "BT";
+    case det::CAT_FLOCK: return "FLOCK";
+    case det::CAT_RID: return "DRONE";
+    default: return det::catName(c);
+  }
+}
+const det::Cat kModeCycle[5] = {det::CAT_ALL, det::CAT_WIFI, det::CAT_BLE, det::CAT_FLOCK, det::CAT_RID};
+void cycle_mode(int dir) {
+  int i = 0;
+  for (; i < 5; i++) if (kModeCycle[i] == mode) break;
+  if (i == 5) i = 0;
+  mode = kModeCycle[(i + dir + 5) % 5];
+  det::setSonarCat(mode);
+  if (page == PG_SONAR) { paint_sonar(); refresh_side(); }
+  else if (page == PG_MENU) open_page(PG_MENU);
+}
+int menu_count() {
+  if (menu_lv == MN_MODE) return 5;
+  if (menu_lv == MN_SRC) return 3;
+  if (menu_lv == MN_SOUND) return 2;
+  if (menu_lv == MN_INFO) return 7;
+  return 5;
+}
+bool help_known() {
+  const char *home = getenv("HOME");
+  if (!home || !*home) return false;
+  char path[512];
+  snprintf(path, sizeof path, "%s/.config/cyd32/help-seen", home);
+  return access(path, F_OK) == 0;
+}
+void help_mark() {
+  const char *home = getenv("HOME");
+  if (!home || !*home) return;
+  char dir[512];
+  snprintf(dir, sizeof dir, "%s/.config", home);
+  mkdir(dir, 0755);
+  snprintf(dir, sizeof dir, "%s/.config/cyd32", home);
+  mkdir(dir, 0755);
+  snprintf(dir, sizeof dir, "%s/.config/cyd32/help-seen", home);
+  const int fd = open(dir, O_CREAT | O_WRONLY, 0644);
+  if (fd >= 0) close(fd);
+}
+void dismiss_help() {
+  if (help_box) { lv_obj_delete(help_box); help_box = nullptr; }
+  help_mark();
+}
+void show_help() {
+  if (!scr || help_box) return;
+  help_box = lv_obj_create(scr);
+  lv_obj_set_pos(help_box, 8, 20);
+  lv_obj_set_size(help_box, 304, 128);
+  lv_obj_set_style_bg_color(help_box, hex(0x04140c), 0);
+  lv_obj_set_style_bg_opa(help_box, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_color(help_box, C(CYD32_COL_AMBER), 0);
+  lv_obj_set_style_border_width(help_box, 1, 0);
+  lv_obj_set_style_pad_all(help_box, 4, 0);
+  lv_obj_remove_flag(help_box, LV_OBJ_FLAG_SCROLLABLE);
+  lab(help_box,
+      "F X   up down\n"
+      "Z C   back select\n"
+      "Fn+F/X/Z/C  same\n"
+      "Enter select\n"
+      "Esc or 4   sonar\n"
+      "5 dash 6 crea 7 menu\n"
+      "8 mode    Q quit",
+      6, 4, &lv_font_unscii_8, CYD32_COL_WHITE);
+}
 void header_text() {
   if (!header) return;
   char b[96];
   const char *radio = sim ? "SIM" : live_status();
-  snprintf(b, sizeof b, "%s %s%s %s  Q", page == PG_SONAR ? det::catName(mode) : page == PG_DASH ? uic::kViewTxt[view] : "CYD32",
-           beep_on ? "BEEP" : "mute", (beep_on && (int32_t)(millis() - flash_until) < 0) ? "*" : "", radio);
+  const char *who = page == PG_SONAR ? mode_label(mode) : page == PG_DASH ? uic::kViewTxt[view] : page == PG_MENU ? "MENU" : "CYD32";
+  const bool flash = beep_on && (int32_t)(millis() - flash_until) < 0;
+  snprintf(b, sizeof b, "%s%s%s %s", who, flash ? "*" : "", beep_on ? "" : " mute", radio);
   lv_label_set_text(header, b);
 }
 
@@ -121,7 +198,11 @@ void beep_poll() {
   const uint32_t iv = beep_rules::intervalMs(dbm);
   if (!iv) return;
   const uint32_t now = millis();
-  if ((int32_t)(now - beep_at) >= 0) { flash_until = now + beep_rules::kToneMs; beep_at = now + iv; }
+  if ((int32_t)(now - beep_at) >= 0) {
+    flash_until = now + beep_rules::kToneMs;
+    beep_at = now + iv;
+    if (!sim) tone_beep();
+  }
 }
 
 void style_scope() {
@@ -174,11 +255,13 @@ void paint_sonar() {
 void add_tabs(lv_obj_t *s) {
   const char *t[4] = {"SONAR", "DASH", "CREA", "MENU"};
   const Page pg[4] = {PG_SONAR, PG_DASH, PG_CREA, PG_MENU};
-  for (int i = 0; i < 4; i++)
-    lab(s, t[i], 2 + i * 46, kH - kTabs + 2, &lv_font_montserrat_12, page == pg[i] ? CYD32_COL_AMBER : CYD32_COL_CYAN);
-  char ver[24];
-  short_ver(ver, sizeof ver);
-  lab(s, ver, 186, kH - kTabs + 6, &lv_font_unscii_8, CYD32_COL_AMBER);
+  // Keys 4–8 of the top row. Published hint boxes are 22px at x = 49, 105, 161, 217, 273.
+  // The four tabs sit on the centres of the first four of those keys.
+  const int cx[4] = {60, 116, 172, 228};
+  for (int i = 0; i < 4; i++) {
+    const int w = (int)strlen(t[i]) * 8;
+    lab(s, t[i], cx[i] - w / 2, kH - 14, &lv_font_unscii_8, page == pg[i] ? CYD32_COL_AMBER : CYD32_COL_CYAN);
+  }
 }
 
 void open_page(Page p);
@@ -235,16 +318,33 @@ void fill_body(lv_obj_t *s) {
   }
   if (page == PG_MENU) {
     const GpsView gps = gps_view();
-    for (int i = 0; i < menu_rows(); i++) {
-      char line[40];
-      const char *name = i < uic::kMenuN ? uic::kMenuTxt[i] : "";
-      if (i == 4) name = beep_on ? "BEEP ON" : "BEEP OFF";
-      if (i == 5) name = "OTA";
-      if (i == uic::kMenuN) snprintf(line, sizeof line, "%s WIFI SRC %s", focus == i ? ">" : " ", wifi_src == 1 ? "dongle" : wifi_src == 2 ? "builtin" : "auto");
-      else if (i == uic::kMenuN + 1) snprintf(line, sizeof line, "%s BT SRC %s", focus == i ? ">" : " ", bt_src == 1 ? "usb" : bt_src == 2 ? "builtin" : "auto");
-      else if (i == uic::kMenuN + 2) snprintf(line, sizeof line, "%s GPS %s", focus == i ? ">" : " ", gps.code);
-      else snprintf(line, sizeof line, "%s %s", focus == i ? ">" : " ", name);
-      lab(s, line, 4, y0 + i * 14, &lv_font_unscii_8, focus == i ? CYD32_COL_AMBER : CYD32_COL_WHITE);
+    const char *wifi = wifi_src == 1 ? "dongle" : wifi_src == 2 ? "builtin" : "auto";
+    const char *bt = bt_src == 1 ? "usb" : bt_src == 2 ? "builtin" : "auto";
+    for (int i = 0; i < menu_count(); i++) {
+      char line[64];
+      const bool cur_mode = menu_lv == MN_MODE && i < 5 && kModeCycle[i] == mode;
+      if (menu_lv == MN_ROOT) {
+        const char *name = i == 0 ? "Sonar mode" : i == 1 ? "Sources" : i == 2 ? "Sound" : i == 3 ? "Info" : "Back";
+        snprintf(line, sizeof line, "%s %s", focus == i ? ">" : " ", name);
+      } else if (menu_lv == MN_MODE) {
+        snprintf(line, sizeof line, "%s %s%s", focus == i ? ">" : " ", mode_label(kModeCycle[i]), cur_mode ? " *" : "");
+      } else if (menu_lv == MN_SRC) {
+        if (i == 0) snprintf(line, sizeof line, "%s WIFI %s", focus == i ? ">" : " ", wifi);
+        else if (i == 1) snprintf(line, sizeof line, "%s BT %s", focus == i ? ">" : " ", bt);
+        else snprintf(line, sizeof line, "%s GPS %s", focus == i ? ">" : " ", gps.code);
+      } else if (menu_lv == MN_SOUND) {
+        const bool on = i == 0;
+        snprintf(line, sizeof line, "%s %s%s", focus == i ? ">" : " ", on ? "On" : "Mute", (on == beep_on) ? " *" : "");
+      } else {
+        if (i == 0) snprintf(line, sizeof line, "%s %s", focus == i ? ">" : " ", CYD32_CZ_VERSION);
+        else if (i == 1) snprintf(line, sizeof line, "%s %s", focus == i ? ">" : " ", sim ? "radio SIM" : live_status());
+        else if (i == 2) snprintf(line, sizeof line, "%s %s", focus == i ? ">" : " ", sim ? "audio sim" : tone_status());
+        else if (i == 3) snprintf(line, sizeof line, "%s GPS %s", focus == i ? ">" : " ", gps.code);
+        else if (i == 4) snprintf(line, sizeof line, "%s Keys", focus == i ? ">" : " ");
+        else if (i == 5) snprintf(line, sizeof line, "%s Wardrive", focus == i ? ">" : " ");
+        else snprintf(line, sizeof line, "%s Update", focus == i ? ">" : " ");
+      }
+      lab(s, line, 4, y0 + i * 16, &lv_font_unscii_8, focus == i ? CYD32_COL_AMBER : CYD32_COL_WHITE);
     }
     return;
   }
@@ -293,6 +393,8 @@ void fill_body(lv_obj_t *s) {
 }
 
 void open_page(Page p) {
+  const bool keep_help = help_box != nullptr;
+  help_box = nullptr;
   if (page == PG_CREA) crea_close();
   feed::stop();
   if (p != page) focus = 0;
@@ -311,6 +413,7 @@ void open_page(Page p) {
   header_text();
   lv_screen_load(scr);
   if (old) lv_obj_delete(old);
+  if (keep_help) show_help();
 }
 
 void move_sonar(int dir) {
@@ -344,27 +447,37 @@ void on_select() {
     return;
   }
   if (page == PG_MENU) {
-    if (focus == 4) { beep_on = !beep_on; open_page(PG_MENU); return; }
-    if (focus == 5) { back = PG_MENU; open_page(PG_UPDATE); return; }
-    if (focus == uic::kMenuN) {
-      wifi_src = (wifi_src + 1) % 3;
-      if (!sim) live_set_wifi_src(wifi_src);
+    if (menu_lv == MN_ROOT) {
+      if (focus == 0) { menu_lv = MN_MODE; focus = 0; }
+      else if (focus == 1) { menu_lv = MN_SRC; focus = 0; }
+      else if (focus == 2) { menu_lv = MN_SOUND; focus = 0; }
+      else if (focus == 3) { menu_lv = MN_INFO; focus = 0; }
+      else { open_page(PG_SONAR); return; }
       open_page(PG_MENU);
       return;
     }
-    if (focus == uic::kMenuN + 1) {
-      bt_src = (bt_src + 1) % 3;
-      if (!sim) live_set_bt_src(bt_src);
+    if (menu_lv == MN_MODE && focus >= 0 && focus < 5) {
+      mode = kModeCycle[focus];
+      det::setSonarCat(mode);
       open_page(PG_MENU);
       return;
     }
-    if (focus >= uic::kMenuN + 2) { open_page(PG_MENU); return; }
-    const ui::Screen dest = uic::kMenuScr[focus];
-    back = PG_MENU;
-    if (dest == ui::SONAR) open_page(PG_SONAR);
-    else if (dest == ui::COUNTERS) open_page(PG_DASH);
-    else if (dest == ui::WARDRIVING) open_page(PG_WARD);
-    else if (dest == ui::CREATURE) open_page(PG_CREA);
+    if (menu_lv == MN_SRC) {
+      if (focus == 0) { wifi_src = (wifi_src + 1) % 3; if (!sim) live_set_wifi_src(wifi_src); }
+      else if (focus == 1) { bt_src = (bt_src + 1) % 3; if (!sim) live_set_bt_src(bt_src); }
+      open_page(PG_MENU);
+      return;
+    }
+    if (menu_lv == MN_SOUND) {
+      beep_on = focus == 0;
+      open_page(PG_MENU);
+      return;
+    }
+    if (menu_lv == MN_INFO) {
+      if (focus == 4) { open_page(PG_MENU); show_help(); return; }
+      if (focus == 5) { back = PG_MENU; open_page(PG_WARD); return; }
+      if (focus == 6) { back = PG_MENU; open_page(PG_UPDATE); return; }
+    }
     return;
   }
   if (page == PG_DETAIL && have_shown) { have_pin = true; pin = shown.id; open_page(PG_DETAIL); }
@@ -373,40 +486,34 @@ void on_select() {
 
 void show(Page p) { if (page != p) open_page(p); }
 
+void menu_back() {
+  if (page != PG_MENU || menu_lv == MN_ROOT) { show(PG_SONAR); return; }
+  menu_lv = MN_ROOT;
+  focus = 0;
+  open_page(PG_MENU);
+}
 void on_act(int act) {
+  if (help_box) dismiss_help();
   if (act == CZ_QUIT) { quit = true; return; }
-  if (act == CZ_BEEP) { beep_on = !beep_on; if (page == PG_MENU) open_page(PG_MENU); return; }
-  if (act == CZ_HOME || act == CZ_TAB1) { show(PG_SONAR); return; }
+  if (act == CZ_BEEP) { beep_on = !beep_on; if (page == PG_MENU && menu_lv == MN_SOUND) open_page(PG_MENU); return; }
+  if (act == CZ_HOME || act == CZ_TAB1) { menu_lv = MN_ROOT; focus = 0; show(PG_SONAR); return; }
   if (act == CZ_TAB2) { show(PG_DASH); return; }
   if (act == CZ_TAB3) { show(PG_CREA); return; }
-  if (act == CZ_TAB4) { show(PG_MENU); return; }
-  if (act == CZ_TAB_NEXT) {
-    const Page order[] = {PG_SONAR, PG_DASH, PG_CREA, PG_MENU};
-    int i = 0;
-    for (; i < 4; i++) if (page == order[i] || (page != PG_SONAR && page != PG_DASH && page != PG_CREA && page != PG_MENU)) break;
-    open_page(order[(i + 1) % 4]);
+  if (act == CZ_TAB4) {
+    menu_lv = MN_ROOT;
+    focus = 0;
+    if (page == PG_MENU) open_page(PG_MENU);
+    else show(PG_MENU);
     return;
   }
-  if (act == CZ_ABOUT) { back = page; open_page(PG_ABOUT); return; }
-  if (act == CZ_BACK) {
-    if (page == PG_SONAR) { quit = true; return; }
-    open_page(back == page ? PG_SONAR : back);
-    if (page != PG_SONAR) back = PG_SONAR;
-    return;
-  }
-  if (act == CZ_MODE_NEXT || act == CZ_MODE_PREV) {
-    const int step = act == CZ_MODE_NEXT ? 1 : -1;
-    if (page == PG_DASH) view = (uic::View)(((int)view + step + uic::V_COUNT) % uic::V_COUNT);
-    else mode = det::nextCat(mode, step);
-    det::setSonarCat(mode);
-    open_page(page == PG_DASH ? PG_DASH : PG_SONAR);
-    return;
-  }
+  if (act == CZ_ABOUT) { menu_lv = MN_INFO; focus = 0; back = page; open_page(PG_MENU); return; }
+  if (act == CZ_BACK) { menu_back(); return; }
+  if (act == CZ_MODE_NEXT || act == CZ_MODE_PREV) { cycle_mode(act == CZ_MODE_NEXT ? 1 : -1); return; }
   if (act == CZ_PREV || act == CZ_NEXT) {
     const int dir = act == CZ_NEXT ? 1 : -1;
     if (page == PG_SONAR) { move_sonar(dir); paint_sonar(); refresh_side(); return; }
     if (page == PG_CREA) { crea_focus(dir); return; }
-    if (page == PG_MENU) { focus = (focus + dir + menu_rows()) % menu_rows(); open_page(PG_MENU); return; }
+    if (page == PG_MENU) { focus = (focus + dir + menu_count()) % menu_count(); open_page(PG_MENU); return; }
     if (page == PG_DASH) {
       focus += dir;
       if (focus < 0) focus = 0;
@@ -414,6 +521,7 @@ void on_act(int act) {
       open_page(PG_DASH);
       return;
     }
+    return;
   }
   if (act == CZ_SELECT) on_select();
 }
@@ -444,6 +552,11 @@ int run_ui(const CzOpts &o) {
   }
   style_scope();
   open_page(PG_SONAR);
+  if (!sim) {
+    tone_init();
+    if (beep_on) tone_beep();
+  }
+  if (!o.self_test && !help_known()) show_help();
   const int limit = o.frames > 0 ? o.frames : (o.self_test ? 40 : 0);
   while (!quit && (limit == 0 || frame_n < limit)) {
     counts_refresh();
