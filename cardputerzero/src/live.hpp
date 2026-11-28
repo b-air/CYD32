@@ -7,3 +7,9 @@ void live_poll();
 void live_stop();
 void live_set_status(const std::string &s);
 const char *live_status();
+// 0 auto, 1 dongle, 2 built-in. Wi-Fi and Bluetooth are independent.
+bool live_set_wifi_src(int which);
+bool live_set_bt_src(int which);
+const char *live_wifi_src();
+const char *live_bt_src();
+bool live_radio_up();
