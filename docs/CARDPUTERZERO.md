@@ -17,9 +17,15 @@ sudo apt install ./cyd32_0.3.1-4_arm64.deb
 ```
 
 The icon appears in the carousel. `Q`, or Esc on the SONAR screen, returns
-there. The first install adds the installing account (or `pi`) to group
-`cyd32` when that uid is at least 1000. A new login session is required
-before that account can run the radio helper.
+there. The first install adds the installing account (or `pi`) to groups
+`cyd32` and `audio` when that uid is at least 1000. An upgrade adds nobody.
+Group `audio` can also record from the microphone. CYD32 is receive-only
+and never records. A new login session is required before that account can
+run the radio helper or open `/dev/snd`. If the account was not added:
+
+```sh
+sudo usermod -a -G audio USER
+```
 
 ## SSH test
 

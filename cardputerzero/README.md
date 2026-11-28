@@ -79,9 +79,16 @@ There is no GRID screen and no TORPEDO screen.
 Sound follows `prox_beep.h` (silent below -50 dBm, 1000 ms at -50, 150 ms at
 or above -42) and is on by default. The tone goes to the ES8389 ALSA card,
 which drives the AW8737A speaker when no headphone is plugged in. The panel
-still flashes on the same cadence. The first install and every upgrade add
-the session user to group `audio`. A new login is required before
-`/dev/snd` opens. Bearing is drawn as an indicative angle and is not logged.
+still flashes on the same cadence. The first install adds the session user
+to group `audio`. An upgrade does not. That group can also record from the
+microphone. CYD32 is receive-only and never records. A new login is required
+before `/dev/snd` opens. If the account was not added:
+
+```sh
+sudo usermod -a -G audio USER
+```
+
+Bearing is drawn as an indicative angle and is not logged.
 
 ## Build
 
@@ -201,12 +208,18 @@ sudo apt purge cyd32   # also deletes the cyd32 user and group
 ```
 
 On the first install only, `postinst` adds the installing account to
-group `cyd32` when `SUDO_USER` is set and that uid is at least 1000. If
-`SUDO_USER` is empty and `pi` exists, it adds `pi`. An upgrade does not
-add anyone else to `cyd32`. The same account is added to group `audio`
-on every configure, including upgrades, so the UI can open `/dev/snd`.
-Otherwise it prints the `usermod` command and adds nobody. A new login
-session is needed before either group applies. The helper stays
+groups `cyd32` and `audio` when `SUDO_USER` is set and that uid is at least
+1000. If `SUDO_USER` is empty and `pi` exists, it adds `pi`. An upgrade
+adds nobody. If the account cannot be chosen, it prints the `usermod`
+command and adds nobody. Group `audio` can also record from the microphone.
+CYD32 is receive-only and never records. A new login session is needed
+before either group applies. To add `audio` later:
+
+```sh
+sudo usermod -a -G audio USER
+```
+
+The helper stays
 `0750` `root:cyd32` with `cap_net_admin,cap_net_raw` only. It is not a
 socket service and not `DynamicUser`.
 
