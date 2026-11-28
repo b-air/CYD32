@@ -12,8 +12,9 @@
 //   Fn+C  KEY_RIGHT      106   right
 //   Fn+E  KEY_NEXTSONG   163   next track (not an arrow; treated as next)
 //   F Z X C E            33 44 45 46 18
-// Keys 1–4 stay SONAR DASH CREA MENU. Keys 5–7 repeat DASH CREA MENU.
-// Key 8, under the right side of the panel, confirms.
+// Keys under the panel are KEY_4..KEY_8 (codes 5..9), with no Fn.
+// 4 previous, 5 next, 6 select, 7 open MENU, 8 next page.
+// KEY_DVD (389) is the Fn key's own press and release. Both are ignored.
 #include "keys.hpp"
 #include "app.hpp"
 #include <stdio.h>
@@ -32,13 +33,15 @@ int cz_map_evdev(int code) {
   switch (code) {
     case kUp: case kF: case kLeft: case kZ: return CZ_PREV;
     case kDown: case kX: case kRight: case kC: case kE: case kNextSong: return CZ_NEXT;
-    case kEnter: case kSpace: case k8: return CZ_SELECT;
+    case kEnter: case kSpace: case k6: return CZ_SELECT;
     case kEsc: return CZ_BACK;
-    case kTab: return CZ_TAB_NEXT;
+    case kTab: case k8: return CZ_TAB_NEXT;
     case k1: return CZ_TAB1;
-    case k2: case k5: return CZ_TAB2;
-    case k3: case k6: return CZ_TAB3;
-    case k4: case k7: return CZ_TAB4;
+    case k2: return CZ_TAB2;
+    case k3: return CZ_TAB3;
+    case k4: return CZ_PREV;
+    case k5: return CZ_NEXT;
+    case k7: return CZ_TAB4;
     case kH: return CZ_HOME;
     case kM: case kRightBrace: return CZ_MODE_NEXT;
     case kLeftBrace: return CZ_MODE_PREV;
@@ -65,11 +68,11 @@ int cz_evdev_map_check() {
   bad |= expect(k1, CZ_TAB1);
   bad |= expect(k2, CZ_TAB2);
   bad |= expect(k3, CZ_TAB3);
-  bad |= expect(k4, CZ_TAB4);
-  bad |= expect(k5, CZ_TAB2);
-  bad |= expect(k6, CZ_TAB3);
+  bad |= expect(k4, CZ_PREV);
+  bad |= expect(k5, CZ_NEXT);
+  bad |= expect(k6, CZ_SELECT);
   bad |= expect(k7, CZ_TAB4);
-  bad |= expect(k8, CZ_SELECT);
+  bad |= expect(k8, CZ_TAB_NEXT);
   bad |= expect(kQ, CZ_QUIT);
   bad |= expect(kEsc, CZ_BACK);
   bad |= expect(kFn, CZ_NONE);

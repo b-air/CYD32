@@ -49,4 +49,33 @@ std::string find_internal_hci(const std::string &sys_root) {
   }
   return "";
 }
+
+bool hci_name_ok(const std::string &name) {
+  if (name.size() < 4 || name.compare(0, 3, "hci") != 0) return false;
+  for (size_t i = 3; i < name.size(); i++)
+    if (!std::isdigit((unsigned char)name[i])) return false;
+  return true;
+}
+
+std::string find_usb_hci(const std::string &sys_root) {
+  const std::string internal = find_internal_hci(sys_root);
+  const fs::path root = fs::path(sys_root) / "class" / "bluetooth";
+  std::error_code ec;
+  if (!fs::is_directory(root, ec)) return "";
+  std::vector<std::string> names;
+  for (const auto &ent : fs::directory_iterator(root, ec)) names.push_back(ent.path().filename().string());
+  std::sort(names.begin(), names.end());
+  for (const auto &name : names) {
+    if (!hci_name_ok(name) || name == internal) continue;
+    fs::path dev = root / name / "device";
+    fs::path resolved = dev;
+    if (fs::is_symlink(dev, ec)) {
+      fs::path link = fs::read_symlink(dev, ec);
+      resolved = link.is_relative() ? fs::weakly_canonical(dev.parent_path() / link, ec) : link;
+    }
+    const std::string path = resolved.string();
+    if (path.find("usb") != std::string::npos) return name;
+  }
+  return "";
+}
 }  // namespace cz

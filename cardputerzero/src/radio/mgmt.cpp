@@ -177,6 +177,28 @@ Note notes[128];
 int note_i = 0;
 }  // namespace
 
+void ingest_bss(const uint8_t mac[6], int8_t rssi, uint16_t mhz) {
+  uint8_t ch = 0;
+  if (mhz == 2484) ch = 14;
+  else if (mhz >= 2412 && mhz <= 2472) ch = (uint8_t)((mhz - 2407) / 5);
+  else if (mhz >= 5000 && mhz < 5925) ch = (uint8_t)((mhz - 5000) / 5);
+  uint8_t traits = det::traitBit(det::AP);
+  if (mhz >= 2400 && mhz < 2500) traits |= det::traitBit(det::G24);
+  else if (mhz >= 5000 && mhz < 5925) traits |= det::traitBit(det::G5);
+  uint8_t badges = sig::wifi(mac, nullptr, 0);
+  if (bearing::isRandomized(mac)) badges |= sig::RANDOM_ADDR;
+  RxFrame f{};
+  f.accepted = true;
+  f.kind = det::WIFI;
+  memcpy(f.mac, mac, 6);
+  f.rssi = rssi;
+  f.channel = ch;
+  f.mhz = mhz;
+  f.traits = traits;
+  f.badges = badges;
+  ingest_frame(f);
+}
+
 void ingest_frame(const RxFrame &f) {
   if (!f.accepted) return;
   const uint32_t id = privacy::macId(f.mac);

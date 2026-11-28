@@ -4,6 +4,7 @@
 #include "app.hpp"
 #include "lvgl.h"
 #include "creature_view.hpp"
+#include "gps.hpp"
 #include "live.hpp"
 #include "radio.hpp"
 #include "Arduino.h"
@@ -35,7 +36,7 @@ namespace czui {
 enum Page { PG_SONAR, PG_DASH, PG_CREA, PG_MENU, PG_DETAIL, PG_WARD, PG_ABOUT, PG_UPDATE };
 constexpr int kW = 320, kH = 170, kHead = 16, kTabs = 22;
 Page page = PG_SONAR, back = PG_SONAR;
-int focus = 0, sonar_i = -1;
+int focus = 0, sonar_i = -1, wifi_src = 0, bt_src = 0;
 bool beep_on = false, have_pin = false, sim = true, quit = false;
 uint32_t pin = 0, beep_at = 0, flash_until = 0;
 det::Cat mode = det::CAT_ALL;
@@ -82,16 +83,9 @@ lv_obj_t *lab(lv_obj_t *p, const char *t, int x, int y, const lv_font_t *f, uint
 }
 
 void short_ver(char *out, size_t n) {
-  const char *s = CYD32_CZ_VERSION;
-  if (*s == 'v' || *s == 'V') s++;
-  char body[16];
-  size_t i = 0;
-  for (; s[i] && s[i] != '-' && i < 8; i++) body[i] = s[i];
-  body[i] = 0;
-  if (!body[0]) { snprintf(out, n, "dev"); return; }
-  if (strchr(body, '.')) snprintf(out, n, "v%s", body);
-  else snprintf(out, n, "%s", body);
+  snprintf(out, n, "%s", CYD32_CZ_VERSION[0] ? CYD32_CZ_VERSION : "dev");
 }
+int menu_rows() { return uic::kMenuN + 3; }
 
 void contact_text(char *b, size_t n) {
   snprintf(b, n, "no contact");
@@ -181,10 +175,10 @@ void add_tabs(lv_obj_t *s) {
   const char *t[4] = {"SONAR", "DASH", "CREA", "MENU"};
   const Page pg[4] = {PG_SONAR, PG_DASH, PG_CREA, PG_MENU};
   for (int i = 0; i < 4; i++)
-    lab(s, t[i], 4 + i * 64, kH - kTabs + 2, &lv_font_montserrat_12, page == pg[i] ? CYD32_COL_AMBER : CYD32_COL_CYAN);
-  char ver[16];
+    lab(s, t[i], 2 + i * 46, kH - kTabs + 2, &lv_font_montserrat_12, page == pg[i] ? CYD32_COL_AMBER : CYD32_COL_CYAN);
+  char ver[24];
   short_ver(ver, sizeof ver);
-  lab(s, ver, 268, kH - kTabs + 6, &lv_font_unscii_8, CYD32_COL_AMBER);
+  lab(s, ver, 186, kH - kTabs + 6, &lv_font_unscii_8, CYD32_COL_AMBER);
 }
 
 void open_page(Page p);
@@ -240,13 +234,17 @@ void fill_body(lv_obj_t *s) {
     return;
   }
   if (page == PG_MENU) {
-    for (int i = 0; i < uic::kMenuN; i++) {
-      char line[32];
-      const char *name = uic::kMenuTxt[i];
+    const GpsView gps = gps_view();
+    for (int i = 0; i < menu_rows(); i++) {
+      char line[40];
+      const char *name = i < uic::kMenuN ? uic::kMenuTxt[i] : "";
       if (i == 4) name = beep_on ? "BEEP ON" : "BEEP OFF";
       if (i == 5) name = "OTA";
-      snprintf(line, sizeof line, "%s %s", focus == i ? ">" : " ", name);
-      lab(s, line, 8, y0 + i * 18, &lv_font_montserrat_14, focus == i ? CYD32_COL_AMBER : CYD32_COL_WHITE);
+      if (i == uic::kMenuN) snprintf(line, sizeof line, "%s WIFI SRC %s", focus == i ? ">" : " ", wifi_src == 1 ? "dongle" : wifi_src == 2 ? "builtin" : "auto");
+      else if (i == uic::kMenuN + 1) snprintf(line, sizeof line, "%s BT SRC %s", focus == i ? ">" : " ", bt_src == 1 ? "usb" : bt_src == 2 ? "builtin" : "auto");
+      else if (i == uic::kMenuN + 2) snprintf(line, sizeof line, "%s GPS %s", focus == i ? ">" : " ", gps.code);
+      else snprintf(line, sizeof line, "%s %s", focus == i ? ">" : " ", name);
+      lab(s, line, 4, y0 + i * 14, &lv_font_unscii_8, focus == i ? CYD32_COL_AMBER : CYD32_COL_WHITE);
     }
     return;
   }
@@ -279,8 +277,10 @@ void fill_body(lv_obj_t *s) {
   }
   if (page == PG_ABOUT) {
     char b[320];
-    snprintf(b, sizeof b, "CYD32 %s\n%s\nAGPL-3.0-only\ngithub.com/b-air/CYD32\n%s\ninternal Wi-Fi stays managed\nRX only, no probe, no connect\nQ returns to the carousel",
-             CYD32_CZ_VERSION, CYD32_CZ_COMMIT, sim ? "radio SIM" : live_status());
+    const GpsView gps = gps_view();
+    snprintf(b, sizeof b, "CYD32 %s\n%s\nAGPL-3.0-only\ngithub.com/b-air/CYD32\n%s\nwifi %s  bt %s\ngps %s  NMEA 9600\nbuilt-in Wi-Fi stays managed\nRX only, no probe, no connect\nQ returns to the carousel",
+             CYD32_CZ_VERSION, CYD32_CZ_COMMIT, sim ? "radio SIM" : live_status(),
+             sim ? "sim" : live_wifi_src(), sim ? "sim" : live_bt_src(), gps.code);
     lab(s, b, 6, y0, &lv_font_unscii_8, CYD32_COL_WHITE);
     return;
   }
@@ -346,6 +346,19 @@ void on_select() {
   if (page == PG_MENU) {
     if (focus == 4) { beep_on = !beep_on; open_page(PG_MENU); return; }
     if (focus == 5) { back = PG_MENU; open_page(PG_UPDATE); return; }
+    if (focus == uic::kMenuN) {
+      wifi_src = (wifi_src + 1) % 3;
+      if (!sim) live_set_wifi_src(wifi_src);
+      open_page(PG_MENU);
+      return;
+    }
+    if (focus == uic::kMenuN + 1) {
+      bt_src = (bt_src + 1) % 3;
+      if (!sim) live_set_bt_src(bt_src);
+      open_page(PG_MENU);
+      return;
+    }
+    if (focus >= uic::kMenuN + 2) { open_page(PG_MENU); return; }
     const ui::Screen dest = uic::kMenuScr[focus];
     back = PG_MENU;
     if (dest == ui::SONAR) open_page(PG_SONAR);
@@ -393,7 +406,7 @@ void on_act(int act) {
     const int dir = act == CZ_NEXT ? 1 : -1;
     if (page == PG_SONAR) { move_sonar(dir); paint_sonar(); refresh_side(); return; }
     if (page == PG_CREA) { crea_focus(dir); return; }
-    if (page == PG_MENU) { focus = (focus + dir + uic::kMenuN) % uic::kMenuN; open_page(PG_MENU); return; }
+    if (page == PG_MENU) { focus = (focus + dir + menu_rows()) % menu_rows(); open_page(PG_MENU); return; }
     if (page == PG_DASH) {
       focus += dir;
       if (focus < 0) focus = 0;

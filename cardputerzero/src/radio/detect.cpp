@@ -112,6 +112,30 @@ const Iface *find_iface(const DetectResult &d, const std::string &name) {
   return nullptr;
 }
 
+std::string find_builtin_wifi(const DetectResult &d) {
+  for (const auto &iface : d.ifaces)
+    if (iface.internal && (iface.driver == "brcmfmac" || iface.driver == "brcmfmac_wcc")) return iface.name;
+  return "";
+}
+
+bool builtin_scan_allowed(const DetectResult &d, const std::string &ifname, std::string &why) {
+  if (!ifname_ok(ifname)) { why = "interface name rejected"; return false; }
+  const Iface *iface = find_iface(d, ifname);
+  if (!iface) { why = "interface is not in the detect result"; return false; }
+  if (!iface->internal) { why = "refusing a managed scan of a non-internal interface"; return false; }
+  if (iface->driver != "brcmfmac" && iface->driver != "brcmfmac_wcc") {
+    why = "internal driver is not brcmfmac";
+    return false;
+  }
+  why.clear();
+  return true;
+}
+
+Cmd plan_builtin_scan(const std::string &ifname) {
+  // Passive scan. The interface type is not changed and NetworkManager is not touched.
+  return Cmd{{"/usr/sbin/iw", "dev", ifname, "scan", "passive"}};
+}
+
 bool arm_allowed(const DetectResult &d, const std::string &ifname, std::string &why) {
   if (!ifname_ok(ifname)) { why = "interface name rejected"; return false; }
   const Iface *iface = find_iface(d, ifname);

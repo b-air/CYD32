@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 CYD32 contributors
 // Dry-run coverage for AWUS detect / arm / restore, the management filter and
 // the passive BLE command bytes. No dongle and no transmit.
+#include "gps.hpp"
 #include "radio.hpp"
 #include "mbedtls/sha256.h"
 #include "privacy.h"
@@ -131,6 +132,23 @@ static void test_detect(const fs::path &sys) {
   CHECK(!cz::arm_allowed(d, "wlan0", why));
   CHECK(cz::arm_allowed(d, "wlan1", why));
   CHECK(cz::find_internal_hci(sys.string()) == "hci0");
+  CHECK(cz::find_usb_hci(sys.string()) == "hci1");
+  CHECK(cz::find_builtin_wifi(d) == "wlan0");
+  CHECK(cz::builtin_scan_allowed(d, "wlan0", why));
+  CHECK(!cz::builtin_scan_allowed(d, "wlan1", why));
+  const auto scan = cz::plan_builtin_scan("wlan0");
+  CHECK(scan.argv.size() == 5);
+  CHECK(scan.argv[0] == "/usr/sbin/iw" && scan.argv[4] == "passive");
+  for (const auto &a : scan.argv) CHECK(a != "monitor" && a != "type");
+  const std::string sample =
+      "BSS aa:bb:cc:dd:ee:ff(on wlan0)\n\tsignal: -40.00 dBm\n\tfreq: 2437\n"
+      "BSS 11:22:33:44:55:66(on wlan0)\n\tfreq: 5180\n";
+  std::vector<cz::Bss> rows;
+  CHECK(cz::parse_iw_scan(sample, rows) == 1);
+  CHECK(rows[0].mac[0] == 0xaa && rows[0].mac[5] == 0xff);
+  CHECK(rows[0].rssi == -40 && rows[0].mhz == 2437);
+  const GpsView gps = gps_view();
+  CHECK(gps.code != nullptr && gps.code[0] != 0);
 }
 
 static bool only_tools(const std::vector<std::string> &argv) {
