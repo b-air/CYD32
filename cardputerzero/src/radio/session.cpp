@@ -94,7 +94,7 @@ bool Session::hop(int mhz, std::string &err) {
   const int rc = ex_.run(c.argv, out, e);
   if (rc != 0) {
     err = e.empty() ? join_cmd(c) + " failed" : e;
-    if (mhz >= 5925) band6_failed_ = true;
+    // One refused centre does not retire the 6 GHz band.
     return false;
   }
   err.clear();

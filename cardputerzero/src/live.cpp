@@ -48,11 +48,10 @@ std::string pending, status = "SIM";
 bool up = false;
 size_t hop_i = 0;
 uint32_t next_hop = 0, next_scan = 0;
-bool skip6 = false;
 int wifi_pick = 0, bt_pick = 0;  // 0 auto, 1 dongle/usb, 2 built-in
 std::string dongle_if, builtin_if, bt_builtin, bt_usb, wifi_now, bt_now;
 bool using_dongle = false;
-std::string wifi_note = "no wifi", bt_note = "no bt";
+std::string wifi_note = "no wifi", bt_note = "no bt", band_note;
 
 int nyb(char c) {
   if (c >= '0' && c <= '9') return c - '0';
@@ -135,7 +134,19 @@ std::string field_of(const std::string &line, const char *key) {
   const std::string v = line.substr(b, e == std::string::npos ? std::string::npos : e - b);
   return v == "-" ? "" : v;
 }
-void clip_note(std::string &s, size_t n) { if (s.size() > n) s.resize(n); }
+std::string wifi_fail(const std::string &reply) {
+  const std::string err = reply.compare(0, 4, "ERR ") == 0 ? reply.substr(4) : reply;
+  if (err.find("detect result") != std::string::npos || err.find("CYW43439") != std::string::npos ||
+      err.find("not mt7921u") != std::string::npos || err.find("name rejected") != std::string::npos || err.empty())
+    return "dongle unavailable";
+  return "dongle failed";
+}
+std::string bt_fail(const std::string &reply) {
+  std::string err = reply.compare(0, 4, "ERR ") == 0 ? reply.substr(4) : reply;
+  if (err == "no hci") return err;
+  if (err.size() > 16 || err.empty()) return "hci failed";
+  return err;
+}
 void take_name_line(const std::string &line) {
   if (line.size() < 18 || line.compare(0, 5, "NAME ") != 0 || line[17] != ' ') return;
   uint8_t mac[6];
@@ -144,7 +155,10 @@ void take_name_line(const std::string &line) {
   if (name.size() > 32) name.resize(32);
   hold_name(mac, name);
 }
-void note_status() { status = wifi_note + " " + bt_note; }
+void note_status() {
+  status = wifi_note + " " + bt_note;
+  if (!band_note.empty()) { status.push_back(' '); status += band_note; }
+}
 bool want_dongle() {
   if (wifi_pick == 1) return true;
   if (wifi_pick == 2) return false;
@@ -180,14 +194,12 @@ void apply_radio() {
         transact("RESTORE", reply, 4000);
         using_dongle = false;
         wifi_now.clear();
-        wifi_note = opened.compare(0, 4, "ERR ") == 0 ? "dongle " + opened.substr(4) : "dongle open fail";
-        clip_note(wifi_note, 28);
+        wifi_note = opened.compare(0, 4, "ERR ") == 0 ? wifi_fail(opened) : "dongle failed";
       }
     } else {
       using_dongle = false;
       wifi_now.clear();
-      wifi_note = reply.compare(0, 4, "ERR ") == 0 ? "dongle " + reply.substr(4) : "dongle fail";
-      clip_note(wifi_note, 28);
+      wifi_note = reply.compare(0, 4, "ERR ") == 0 ? wifi_fail(reply) : "dongle failed";
     }
   } else if (using_dongle) {
     wifi_note = "dongle " + wifi_now;
@@ -205,13 +217,19 @@ void apply_radio() {
     transact("BLEOFF", reply, 800);
     bt_now.clear();
     bt_note = "no bt";
-  } else if (!transact("BLE " + bt, reply, 1500) || reply.compare(0, 2, "OK") != 0) {
-    bt_now.clear();
-    bt_note = reply.compare(0, 4, "ERR ") == 0 ? "bt " + reply.substr(4) : "bt fail";
-    clip_note(bt_note, 22);
-  } else {
-    bt_now = bt;
+  } else if (bt_now == bt) {
     bt_note = bt;
+  } else {
+    std::string off;
+    transact("BLEOFF", off, 800);
+    if (!transact("BLE " + bt, reply, 1500) || reply.compare(0, 2, "OK") != 0) {
+      transact("BLEOFF", off, 800);
+      bt_now.clear();
+      bt_note = bt_fail(reply);
+    } else {
+      bt_now = bt;
+      bt_note = bt;
+    }
   }
   note_status();
 }
@@ -302,13 +320,25 @@ void live_poll() {
     next_hop = millis() + 125;
     const auto &table = cz::hop_table();
     if (table.empty()) return;
+    bool tried6 = false;
     for (size_t n = 0; n < table.size(); n++) {
-      const auto &ch = table[hop_i++ % table.size()];
-      if (skip6 && ch.band == 60) continue;
+      const auto &ch = table[hop_i % table.size()];
+      if (tried6 && ch.band == 60) { hop_i++; continue; }
+      hop_i++;
       std::string reply;
       if (!transact("HOP " + std::to_string(ch.mhz), reply, 400)) break;
-      if (reply.compare(0, 2, "OK") == 0) break;
-      if (ch.band == 60) { skip6 = true; note_status(); status += " 6ghz-skip"; }
+      if (reply.compare(0, 2, "OK") == 0) {
+        if (ch.band == 60) band_note.clear();
+        note_status();
+        break;
+      }
+      if (ch.band == 60) {
+        band_note = "6ghz no";
+        note_status();
+        tried6 = true;
+        continue;
+      }
+      note_status();
       break;
     }
     return;

@@ -228,6 +228,7 @@ void ingest_bss(const uint8_t mac[6], int8_t rssi, uint16_t mhz) {
   if (mhz == 2484) ch = 14;
   else if (mhz >= 2412 && mhz <= 2472) ch = (uint8_t)((mhz - 2407) / 5);
   else if (mhz >= 5000 && mhz < 5925) ch = (uint8_t)((mhz - 5000) / 5);
+  else if (mhz >= 5955 && mhz < 7120) ch = (uint8_t)((mhz - 5950) / 5);
   uint8_t traits = det::traitBit(det::AP);
   if (mhz >= 2400 && mhz < 2500) traits |= det::traitBit(det::G24);
   else if (mhz >= 5000 && mhz < 5925) traits |= det::traitBit(det::G5);

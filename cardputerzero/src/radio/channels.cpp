@@ -14,8 +14,8 @@ std::vector<Chan> build() {
   const int g5[] = {5180, 5200, 5220, 5240, 5260, 5280, 5300, 5320, 5500, 5520, 5540, 5560, 5580,
                     5600, 5620, 5640, 5660, 5680, 5700, 5720, 5745, 5765, 5785, 5805, 5825};
   for (int m : g5) t.push_back(Chan{m, 50, ch5(m)});
-  // 6 GHz centres (20 MHz channels). Alfa does not document monitor mode here;
-  // a rejected `iw set freq` is recorded and that band is skipped afterwards.
+  // 6 GHz centres (20 MHz). 5955 is the first EU LPI centre (5945–6425);
+  // later centres may sit above 6425. A refused hop skips that centre only.
   const int g6[] = {5955, 5975, 5995, 6015, 6055, 6135, 6215, 6295, 6375, 6455,
                     6535, 6615, 6695, 6775, 6855, 6935, 7015, 7095};
   for (int m : g6) t.push_back(Chan{m, 60, ch6(m)});
