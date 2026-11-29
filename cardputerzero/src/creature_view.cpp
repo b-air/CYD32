@@ -161,7 +161,7 @@ void tick(lv_timer_t *) {
   const auto *spec = creature::spec();
   if (egg && creature::hatched()) { egg = false; hatching = true; if (spec) goto_frame(spec->hatch, 0); egg_until = lv_tick_get() + 400; }
   const bool hold = hatching && (int32_t)(lv_tick_get() - egg_until) < 0;
-  if (i4 && anim && spec && anim->ms && anim != spec->cth_keys && !hold) {
+  if (i4 && anim && spec && anim->ms && anim != spec->cth_keys && !egg && !hold) {
     if ((uint16_t)(frame + 1) < anim->n) apply(anim->delta + anim->off[frame], slice(anim, frame)), frame++;
     else if (hatching || happy) idle();
     else { memcpy(i4, anim->key, kI4); frame = 0; }
@@ -213,7 +213,7 @@ void crea_open(lv_obj_t *p) {
   lv_obj_set_style_text_color(toast, C(CYD32_COL_AMBER), 0);
   const auto *spec = creature::spec();
   egg = !creature::hatched();
-  if (egg && spec) { hatching = true; goto_frame(spec->hatch, 0); egg_until = lv_tick_get() + 3000; }
+  if (egg && spec && spec->hatch) { hatching = false; goto_frame(spec->hatch, 0); }
   else idle();
   tmr = lv_timer_create(tick, 80, nullptr);
   tick(nullptr);

@@ -16,7 +16,7 @@ int map_key(SDL_Keycode k) {
     case SDLK_DOWN: case SDLK_x: return CZ_NEXT;
     case SDLK_LEFT: case SDLK_z: return CZ_BACK;
     case SDLK_RIGHT: case SDLK_c: case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: return CZ_SELECT;
-    case SDLK_ESCAPE: case SDLK_4: return CZ_HOME;
+    case SDLK_4: return CZ_HOME;
     case SDLK_5: return CZ_TAB2;
     case SDLK_6: return CZ_TAB3;
     case SDLK_7: return CZ_TAB4;
@@ -34,6 +34,13 @@ int map_key(SDL_Keycode k) {
   }
 }
 int watch(void *, SDL_Event *e) {
+  if (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) {
+    if (e->key.keysym.sym == SDLK_ESCAPE) {
+      const int value = e->type == SDL_KEYUP ? 0 : (e->key.repeat ? 2 : 1);
+      cz_take_esc(1, value, (uint32_t)SDL_GetTicks());
+      return 1;
+    }
+  }
   if (e->type == SDL_KEYDOWN) {
     const int act = map_key(e->key.keysym.sym);
     if (act) cz_act(act);

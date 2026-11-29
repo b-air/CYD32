@@ -3,6 +3,8 @@
 // Opens a Bluetooth HCI socket and programs a passive LE scan (scan type 0).
 #include "ble_sock.hpp"
 #include "radio.hpp"
+#include <errno.h>
+#include <poll.h>
 #include <string.h>
 #include <unistd.h>
 #include <sys/socket.h>
@@ -11,6 +13,12 @@
 #endif
 #ifndef BTPROTO_HCI
 #define BTPROTO_HCI 1
+#endif
+#ifndef SOL_HCI
+#define SOL_HCI 0
+#endif
+#ifndef HCI_FILTER
+#define HCI_FILTER 2
 #endif
 namespace {
 struct sockaddr_hci {
@@ -26,6 +34,62 @@ int hci_index(const std::string &name) {
     n = n * 10 + (name[i] - '0');
   }
   return n;
+}
+struct HciFilter {
+  uint32_t type_mask;
+  uint32_t event_mask[2];
+  uint16_t opcode;
+};
+bool event_status(const uint8_t *evt, size_t n, uint16_t opcode, uint8_t &status) {
+  if (!evt || n < 7 || evt[0] != 0x04) return false;
+  if (evt[1] == 0x0E) {
+    if (evt[2] < 4 || (size_t)evt[2] + 3 > n) return false;
+    const uint16_t op = (uint16_t)(evt[4] | (evt[5] << 8));
+    if (op != opcode) return false;
+    status = evt[6];
+    return true;
+  }
+  if (evt[1] == 0x0F) {
+    if (evt[2] < 4 || n < 7) return false;
+    const uint16_t op = (uint16_t)(evt[5] | (evt[6] << 8));
+    if (op != opcode) return false;
+    status = evt[3];
+    return true;
+  }
+  return false;
+}
+bool wait_status(int fd, uint16_t opcode, std::string &err) {
+  for (int i = 0; i < 8; i++) {
+    pollfd p{};
+    p.fd = fd;
+    p.events = POLLIN;
+    const int pr = poll(&p, 1, 50);
+    if (pr < 0) {
+      if (errno == EINTR) continue;
+      err = "hci read";
+      return false;
+    }
+    if (pr == 0) continue;
+    uint8_t buf[260];
+    const ssize_t n = read(fd, buf, sizeof buf);
+    if (n <= 0) { err = "hci read"; return false; }
+    uint8_t st = 0xff;
+    if (!event_status(buf, (size_t)n, opcode, st)) continue;
+    if (st == 0) return true;
+    err = "hci status " + std::to_string((unsigned)st);
+    return false;
+  }
+  err = "hci no status";
+  return false;
+}
+bool write_cmd(int fd, const cz::HciCmd &cmd, std::string &err) {
+  if (write(fd, cmd.bytes, cmd.len) != (ssize_t)cmd.len) {
+    err = "hci write";
+    return false;
+  }
+  if (cmd.len < 3) { err = "hci write"; return false; }
+  const uint16_t opcode = (uint16_t)(cmd.bytes[1] | (cmd.bytes[2] << 8));
+  return wait_status(fd, opcode, err);
 }
 }  // namespace
 namespace cz {
@@ -44,11 +108,17 @@ int open_passive_hci(const std::string &hci_name, std::string &err) {
     close(fd);
     return -1;
   }
+  HciFilter flt{};
+  flt.type_mask = 1u << 0x04;
+  flt.event_mask[0] = (1u << 0x0E) | (1u << 0x0F);
+  if (setsockopt(fd, SOL_HCI, HCI_FILTER, &flt, sizeof flt) != 0) {
+    err = "hci filter";
+    close(fd);
+    return -1;
+  }
   const HciCmd params = le_set_scan_params_passive();
   const HciCmd enable = le_set_scan_enable(true);
-  if (write(fd, params.bytes, params.len) != (ssize_t)params.len ||
-      write(fd, enable.bytes, enable.len) != (ssize_t)enable.len) {
-    err = "hci write";
+  if (!write_cmd(fd, params, err) || !write_cmd(fd, enable, err)) {
     close(fd);
     return -1;
   }

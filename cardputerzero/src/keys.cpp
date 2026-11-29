@@ -11,6 +11,7 @@
 //   Z / Fn+Z   KEY_Z 44 / KEY_LEFT 105     back
 //   C / Fn+C   KEY_C 46 / KEY_RIGHT 106    select
 // Keys under the panel, no Fn: 4 sonar, 5 dash, 6 creature, 7 menu, 8 mode.
+// Esc is timed in cz_take_esc. This table does not treat it as sonar.
 // KEY_DVD (389) is the Fn key's own press and release. Both are ignored.
 #include "keys.hpp"
 #include "app.hpp"
@@ -25,7 +26,24 @@ constexpr int kFn = 389;  // KEY_DVD, the Fn key itself
 
 int expect(int code, int act) { return cz_map_evdev(code) == act ? 0 : 1; }
 bool typing = false;
+bool esc_held = false;
+uint32_t esc_ms = 0;
+constexpr uint32_t kEscTapMs = 500;
 }  // namespace
+
+bool cz_take_esc(int code, int value, uint32_t now_ms) {
+  if (code != kEsc) return false;
+  if (value == 1) {
+    esc_held = true;
+    esc_ms = now_ms;
+    return true;
+  }
+  if (value != 0) return true;
+  if (!esc_held) return true;
+  esc_held = false;
+  if (now_ms - esc_ms < kEscTapMs) cz_esc_hint();
+  return true;
+}
 
 void cz_text_entry(bool on) { typing = on; }
 
@@ -36,7 +54,8 @@ int cz_map_evdev(int code) {
     case kDown: case kX: return CZ_NEXT;
     case kLeft: case kZ: return CZ_BACK;
     case kRight: case kC: case kEnter: case kSpace: return CZ_SELECT;
-    case kEsc: case k4: return CZ_HOME;
+    case k4: return CZ_HOME;
+    case kEsc: return CZ_NONE;
     case k5: return CZ_TAB2;
     case k6: return CZ_TAB3;
     case k7: return CZ_TAB4;
@@ -73,7 +92,7 @@ int cz_evdev_map_check() {
   bad |= expect(k7, CZ_TAB4);
   bad |= expect(k8, CZ_MODE_NEXT);
   bad |= expect(kQ, CZ_QUIT);
-  bad |= expect(kEsc, CZ_HOME);
+  bad |= expect(kEsc, CZ_NONE);
   bad |= expect(kFn, CZ_NONE);
   cz_text_entry(true);
   bad |= expect(kZ, CZ_NONE);
