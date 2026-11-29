@@ -12,6 +12,9 @@
 #ifndef HCIDEVUP
 #define HCIDEVUP _IOW('H', 201, int)
 #endif
+#ifndef HCIDEVDOWN
+#define HCIDEVDOWN _IOW('H', 202, int)
+#endif
 #ifndef AF_BLUETOOTH
 #define AF_BLUETOOTH 31
 #endif
@@ -102,9 +105,22 @@ bool write_cmd(int fd, const cz::HciCmd &cmd, std::string &err) {
   const uint16_t opcode = (uint16_t)(cmd.bytes[1] | (cmd.bytes[2] << 8));
   return wait_status(fd, opcode, err);
 }
+int raised_idx = -1;
+int raised_fd = -1;
 bool bring_up(int fd, int idx) {
-  if (ioctl(fd, HCIDEVUP, idx) == 0) return true;
+  if (ioctl(fd, HCIDEVUP, idx) == 0) {
+    raised_idx = idx;
+    raised_fd = fd;
+    return true;
+  }
   return errno == EALREADY;
+}
+void down_if_raised(int fd) {
+  if (fd < 0 || raised_idx < 0 || fd != raised_fd) return;
+  const int idx = raised_idx;
+  raised_idx = -1;
+  raised_fd = -1;
+  (void)ioctl(fd, HCIDEVDOWN, idx);
 }
 bool scan_cmds(int fd, std::string &err) {
   const cz::HciCmd params = cz::le_set_scan_params_passive();
@@ -141,6 +157,7 @@ int open_passive_hci(const std::string &hci_name, std::string &err) {
   }
   if (!set_filter(fd, false, err)) {
     err = hci_name + " filter";
+    down_if_raised(fd);
     close(fd);
     return -1;
   }
@@ -150,12 +167,14 @@ int open_passive_hci(const std::string &hci_name, std::string &err) {
     if (why.compare(0, 4, "hci ") == 0) why.erase(0, 4);
     if (why.empty() || why == "read" || why == "no status") why = up ? "failed" : "down";
     err = hci_name + " " + why;
+    down_if_raised(fd);
     close(fd);
     return -1;
   }
   // Command events stay. LE Meta (0x3E) is added once the scan is enabled.
   if (!set_filter(fd, true, err)) {
     err = hci_name + " filter";
+    down_if_raised(fd);
     close(fd);
     return -1;
   }
@@ -167,6 +186,8 @@ void close_passive_hci(int fd) {
   if (fd < 0) return;
   const HciCmd off = le_set_scan_enable(false);
   (void)write(fd, off.bytes, off.len);
+  // Only an adapter this session raised with HCIDEVUP. An already-up hci0 stays up.
+  down_if_raised(fd);
   close(fd);
 }
 }  // namespace cz
