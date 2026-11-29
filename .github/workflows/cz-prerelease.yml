@@ -2,9 +2,9 @@
 # SPDX-FileCopyrightText: 2026 CYD32 contributors
 # Creates a CardputerZero test tag (vX.Y.Z-cz-testN) on main and an empty
 # pre-release for it. The .deb and SHA256SUMS are built on the device and
-# uploaded by the maintainer. Manual dispatch from main by b-air only, then
-# approval in the `prerelease` environment. The tag is created by this job
-# (GitHub Actions is the only bypass actor of the cz-test tag creation ruleset).
+# uploaded by the maintainer. Manual dispatch from main by b-air only,
+# with no environment approval. Official v* tags stay locked; existing
+# cz-test tags are immutable. The tag is created by this job.
 name: cz-prerelease
 on:
   workflow_dispatch:
@@ -22,7 +22,6 @@ jobs:
   prerelease:
     if: github.ref == 'refs/heads/main' && github.triggering_actor == 'b-air' && github.actor == 'b-air'
     runs-on: ubuntu-24.04
-    environment: prerelease
     permissions:
       contents: write        # create the tag and the pre-release
     timeout-minutes: 5
