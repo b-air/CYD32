@@ -54,8 +54,6 @@ void save_name(const uint8_t mac[6], const std::string &name) {
   memcpy(s.mac, mac, 6);
   snprintf(s.name, sizeof s.name, "%s", name.c_str());
   s.on = true;
-  fprintf(stdout, "NAME %02x%02x%02x%02x%02x%02x %s\n", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], s.name);
-  fflush(stdout);
 }
 }  // namespace
 

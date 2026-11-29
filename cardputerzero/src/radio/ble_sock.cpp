@@ -91,6 +91,17 @@ bool write_cmd(int fd, const cz::HciCmd &cmd, std::string &err) {
   const uint16_t opcode = (uint16_t)(cmd.bytes[1] | (cmd.bytes[2] << 8));
   return wait_status(fd, opcode, err);
 }
+bool set_filter(int fd, bool le_meta, std::string &err) {
+  HciFilter flt{};
+  flt.type_mask = 1u << 0x04;
+  flt.event_mask[0] = (1u << 0x0E) | (1u << 0x0F);
+  if (le_meta) flt.event_mask[1] |= 1u << (0x3E & 31);
+  if (setsockopt(fd, SOL_HCI, HCI_FILTER, &flt, sizeof flt) != 0) {
+    err = "hci filter";
+    return false;
+  }
+  return true;
+}
 }  // namespace
 namespace cz {
 int open_passive_hci(const std::string &hci_name, std::string &err) {
@@ -108,17 +119,18 @@ int open_passive_hci(const std::string &hci_name, std::string &err) {
     close(fd);
     return -1;
   }
-  HciFilter flt{};
-  flt.type_mask = 1u << 0x04;
-  flt.event_mask[0] = (1u << 0x0E) | (1u << 0x0F);
-  if (setsockopt(fd, SOL_HCI, HCI_FILTER, &flt, sizeof flt) != 0) {
-    err = "hci filter";
+  if (!set_filter(fd, false, err)) {
     close(fd);
     return -1;
   }
   const HciCmd params = le_set_scan_params_passive();
   const HciCmd enable = le_set_scan_enable(true);
   if (!write_cmd(fd, params, err) || !write_cmd(fd, enable, err)) {
+    close(fd);
+    return -1;
+  }
+  // Command events stay. LE Meta (0x3E) is added once the scan is enabled.
+  if (!set_filter(fd, true, err)) {
     close(fd);
     return -1;
   }
