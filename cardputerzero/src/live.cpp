@@ -8,11 +8,40 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <vector>
+namespace cz {
+void ingest_named(const uint8_t mac[6], int8_t rssi, uint16_t mhz, const char *name);
+}
 namespace {
+struct HoldName { uint8_t mac[6]; char name[33]; bool on; };
+HoldName held[24];
+void hold_name(const uint8_t mac[6], const std::string &n) {
+  if (n.empty()) return;
+  for (auto &h : held) {
+    if (!h.on || memcmp(h.mac, mac, 6) != 0) continue;
+    snprintf(h.name, sizeof h.name, "%s", n.c_str());
+    return;
+  }
+  for (auto &h : held) {
+    if (h.on) continue;
+    memcpy(h.mac, mac, 6);
+    snprintf(h.name, sizeof h.name, "%s", n.c_str());
+    h.on = true;
+    return;
+  }
+  memcpy(held[0].mac, mac, 6);
+  snprintf(held[0].name, sizeof held[0].name, "%s", n.c_str());
+  held[0].on = true;
+}
+const char *held_name(const uint8_t mac[6]) {
+  for (const auto &h : held)
+    if (h.on && memcmp(h.mac, mac, 6) == 0 && h.name[0]) return h.name;
+  return "";
+}
 int to_child = -1, from_child = -1;
 pid_t child = -1;
 std::string pending, status = "SIM";
@@ -23,12 +52,22 @@ bool skip6 = false;
 int wifi_pick = 0, bt_pick = 0;  // 0 auto, 1 dongle/usb, 2 built-in
 std::string dongle_if, builtin_if, bt_builtin, bt_usb, wifi_now, bt_now;
 bool using_dongle = false;
+std::string wifi_note = "no wifi", bt_note = "no bt";
 
 int nyb(char c) {
   if (c >= '0' && c <= '9') return c - '0';
   if (c >= 'a' && c <= 'f') return c - 'a' + 10;
   if (c >= 'A' && c <= 'F') return c - 'A' + 10;
   return -1;
+}
+bool mac_at(const std::string &s, size_t at, uint8_t mac[6]) {
+  if (at + 12 > s.size()) return false;
+  for (int i = 0; i < 6; i++) {
+    const int hi = nyb(s[at + i * 2]), lo = nyb(s[at + i * 2 + 1]);
+    if (hi < 0 || lo < 0) return false;
+    mac[i] = (uint8_t)((hi << 4) | lo);
+  }
+  return true;
 }
 bool unhex(const std::string &s, std::vector<uint8_t> &out) {
   if (s.size() < 2 || (s.size() & 1)) return false;
@@ -96,11 +135,16 @@ std::string field_of(const std::string &line, const char *key) {
   const std::string v = line.substr(b, e == std::string::npos ? std::string::npos : e - b);
   return v == "-" ? "" : v;
 }
-void note_status() {
-  const std::string wifi = wifi_now.empty() ? "no wifi" : wifi_now;
-  const std::string bt = bt_now.empty() ? "no bt" : bt_now;
-  status = wifi + " " + bt;
+void clip_note(std::string &s, size_t n) { if (s.size() > n) s.resize(n); }
+void take_name_line(const std::string &line) {
+  if (line.size() < 18 || line.compare(0, 5, "NAME ") != 0 || line[17] != ' ') return;
+  uint8_t mac[6];
+  if (!mac_at(line, 5, mac)) return;
+  std::string name = line.substr(18);
+  if (name.size() > 32) name.resize(32);
+  hold_name(mac, name);
 }
+void note_status() { status = wifi_note + " " + bt_note; }
 bool want_dongle() {
   if (wifi_pick == 1) return true;
   if (wifi_pick == 2) return false;
@@ -120,31 +164,54 @@ void apply_radio() {
     using_dongle = false;
     wifi_now.clear();
   }
-  if (dongle && !using_dongle) {
+  if (wifi_pick == 1 && dongle_if.empty()) {
+    wifi_now.clear();
+    wifi_note = "dongle absent";
+  } else if (dongle && !using_dongle) {
     if (transact("ARM " + dongle_if, reply, 4000) && reply.compare(0, 2, "OK") == 0) {
-      transact("OPEN", reply, 1500);
-      using_dongle = true;
-      wifi_now = dongle_if;
-      next_hop = millis() + 125;
-      hop_i = 0;
+      std::string opened;
+      if (transact("OPEN", opened, 1500) && opened.compare(0, 2, "OK") == 0) {
+        using_dongle = true;
+        wifi_now = dongle_if;
+        wifi_note = "dongle " + dongle_if;
+        next_hop = millis() + 125;
+        hop_i = 0;
+      } else {
+        transact("RESTORE", reply, 4000);
+        using_dongle = false;
+        wifi_now.clear();
+        wifi_note = opened.compare(0, 4, "ERR ") == 0 ? "dongle " + opened.substr(4) : "dongle open fail";
+        clip_note(wifi_note, 28);
+      }
     } else {
       using_dongle = false;
       wifi_now.clear();
+      wifi_note = reply.compare(0, 4, "ERR ") == 0 ? "dongle " + reply.substr(4) : "dongle fail";
+      clip_note(wifi_note, 28);
     }
+  } else if (using_dongle) {
+    wifi_note = "dongle " + wifi_now;
   } else if (!dongle) {
-    wifi_now = (!want_dongle() || dongle_if.empty()) && !builtin_if.empty() && wifi_pick != 1 ? builtin_if : "";
-    if (wifi_pick == 2) wifi_now = builtin_if;
-    if (wifi_pick == 0 && dongle_if.empty()) wifi_now = builtin_if;
-    if (wifi_pick == 1) wifi_now.clear();
-    next_scan = millis();
+    wifi_now.clear();
+    if (wifi_pick != 1 && !builtin_if.empty()) {
+      wifi_now = builtin_if;
+      wifi_note = wifi_now;
+      next_scan = millis();
+    } else {
+      wifi_note = wifi_pick == 1 ? "dongle absent" : "no wifi";
+    }
   }
   if (bt.empty()) {
     transact("BLEOFF", reply, 800);
     bt_now.clear();
+    bt_note = "no bt";
   } else if (!transact("BLE " + bt, reply, 1500) || reply.compare(0, 2, "OK") != 0) {
     bt_now.clear();
+    bt_note = reply.compare(0, 4, "ERR ") == 0 ? "bt " + reply.substr(4) : "bt fail";
+    clip_note(bt_note, 22);
   } else {
     bt_now = bt;
+    bt_note = bt;
   }
   note_status();
 }
@@ -156,7 +223,9 @@ bool collect_scan(int timeout_ms) {
     bool any = false;
     while (take_line(line)) {
       any = true;
-      if (line.compare(0, 4, "BSS ") == 0) {
+      if (line.compare(0, 5, "NAME ") == 0) {
+        take_name_line(line);
+      } else if (line.compare(0, 4, "BSS ") == 0) {
         const std::string rest = line.substr(4);
         const auto s1 = rest.find(' ');
         const auto s2 = s1 == std::string::npos ? std::string::npos : rest.find(' ', s1 + 1);
@@ -169,7 +238,7 @@ bool collect_scan(int timeout_ms) {
           mac[i] = (uint8_t)((hi << 4) | lo);
         }
         if (!ok) continue;
-        cz::ingest_bss(mac, (int8_t)atoi(rest.c_str() + s1 + 1), (uint16_t)atoi(rest.c_str() + s2 + 1));
+        cz::ingest_named(mac, (int8_t)atoi(rest.c_str() + s1 + 1), (uint16_t)atoi(rest.c_str() + s2 + 1), held_name(mac));
       } else if (line.compare(0, 4, "END ") == 0 || line.compare(0, 4, "ERR ") == 0) {
         return line.compare(0, 4, "END ") == 0;
       } else if (line.compare(0, 6, "FRAME ") == 0 || line.compare(0, 4, "ADV ") == 0) {
@@ -224,6 +293,7 @@ void live_poll() {
   read_some();
   std::string line;
   while (take_line(line)) {
+    if (line.compare(0, 5, "NAME ") == 0) { take_name_line(line); continue; }
     if (line.compare(0, 4, "BSS ") == 0) continue;
     ingest_line(line);
   }

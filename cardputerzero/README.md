@@ -46,7 +46,8 @@ host shims. `hw.cpp`, `scanner.cpp`, the OTA files and `ui.cpp` are not linked.
 | X, or Fn+X | `KEY_X` 45, `KEY_DOWN` 108 | down |
 | Z, or Fn+Z | `KEY_Z` 44, `KEY_LEFT` 105 | back one level |
 | C, or Fn+C, or Enter | `KEY_C` 46, `KEY_RIGHT` 106 | select |
-| 4, or Esc | `KEY_4` 5, `KEY_ESC` 1 | sonar, from any menu depth |
+| 4 | `KEY_4` 5 | sonar, from any menu depth |
+| Esc, short | `KEY_ESC` 1 | "Hold ESC to quit" (does not quit) |
 | 5 6 7 | `KEY_5` `KEY_6` `KEY_7` | DASH, CREA, MENU |
 | 8 | `KEY_8` 9 | sonar filter: ALL, WIFI, BT, FLOCK, DRONE |
 | [ ] or M | previous / next filter | |
@@ -58,8 +59,10 @@ The Fn layer comes from `linux,keymap2` in the v5 overlay
 sonar, so the sweep keeps going. The four tabs sit on the centres of keys
 4–7 (x = 60, 116, 172, 228). The version is not on that bar. `0.3.1-cz-test3`
 is on MENU → Info. The top line is the sonar filter (`ALL`, `WIFI`, `BT`,
-`FLOCK`, `DRONE`) and the interface actually in use. `mute` appears there
-only when sound is off. The Fn key itself (`KEY_DVD` 389) is ignored.
+`FLOCK`, `DRONE`) and the radio actually in use. A live dongle shows
+`dongle wlan1`. Dongle mode with nothing to arm shows `dongle absent` or the
+helper error, and does not fall back to `wlan0`. `mute` is shown at startup.
+The Fn key itself (`KEY_DVD` 389) is ignored.
 Plain Z/X/C/F are arrows except inside a text field, and this UI has none.
 
 MENU → Sources cycles WIFI SRC (`auto`, `dongle`, `builtin`) and BT SRC
@@ -77,7 +80,9 @@ disk and is not written. MENU → Info → Update says "Linux update, later."
 There is no GRID screen and no TORPEDO screen.
 
 Sound follows `prox_beep.h` (silent below -50 dBm, 1000 ms at -50, 150 ms at
-or above -42) and is on by default. The tone goes to the ES8389 ALSA card,
+or above -42) and is off by default, with no chirp at launch. The first frame
+is drawn before the ALSA device is opened and before a built-in `iw` scan.
+The tone goes to the ES8389 ALSA card,
 which drives the AW8737A speaker when no headphone is plugged in. The panel
 still flashes on the same cadence. The first install adds the session user
 to group `audio`. An upgrade does not. That group can also record from the
@@ -187,15 +192,10 @@ sudo apt install ./cyd32_0.3.1-4_arm64.deb
 `/usr/local/bin` by the earlier manual install are removed.
 
 The carousel watches `/usr/share/APPLaunch/applications/` and picks up the
-icon within a few seconds. If it does not:
-
-```sh
-systemctl --user restart APPLaunch
-```
-
-Open CYD32 from the carousel. `Q` returns there. Esc and key 4 jump to the
-sonar. A long Esc is the launcher's own exit (SIGTERM, then SIGKILL). The
-framebuffer is cleared on the way out. The keypad is opened at
+icon within a few seconds. Open CYD32 from the carousel. `Q` returns there. Key 4 jumps to the sonar.
+A short Esc shows "Hold ESC to quit" and does not quit. A long Esc is the
+launcher's own exit (SIGTERM, then SIGKILL). The app does not grab the keypad.
+The framebuffer is cleared on the way out. The keypad is opened at
 `/dev/input/cardputer-zero-internal` when that node exists, then by the
 `tca8418` name, then the official by-path node. Nothing in this process
 grabs the device. `CYD32_EVDEV` is an optional override, not a requirement.
@@ -294,5 +294,5 @@ radiotap walker (including an extended present word), the management-frame
 filter, the passive HCI scan bytes, and a simulated advertisement. Pass
 `--helper` to run the helper's `detect --sys` and `dry-arm` the same way.
 `cyd32-ui --self-test` pumps the SIM source through SONAR, CREA and DASH and
-exits 0 only when Wi-Fi, BLE and a drone are visible and the creature has
-hatched.
+exits 0 only when at least nine Wi-Fi contacts are visible, BLE and a drone
+are visible, the creature has hatched, and key 5 is still on DASH.

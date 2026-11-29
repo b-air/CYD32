@@ -77,7 +77,10 @@ void poll_keys(lv_timer_t *) {
   if (kfd < 0) return;
   struct input_event ev;
   while (read(kfd, &ev, sizeof ev) == (ssize_t)sizeof ev) {
-    if (ev.type != EV_KEY || ev.value == 0) continue;
+    if (ev.type != EV_KEY) continue;
+    const uint32_t ms = (uint32_t)ev.time.tv_sec * 1000u + (uint32_t)ev.time.tv_usec / 1000u;
+    if (cz_take_esc(ev.code, ev.value, ms)) continue;
+    if (ev.value == 0) continue;
     const int act = map_key(ev.code);
     if (act) cz_act(act);
   }

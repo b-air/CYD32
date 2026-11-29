@@ -36,6 +36,10 @@
 #define CYD32_CZ_COMMIT "unknown"
 #endif
 
+namespace cz {
+const char *lookup_ssid(uint32_t id);
+}
+
 namespace czui {
 enum Page { PG_SONAR, PG_DASH, PG_CREA, PG_MENU, PG_DETAIL, PG_WARD, PG_ABOUT, PG_UPDATE };
 constexpr int kW = 320, kH = 170, kHead = 16, kTabs = 22;
@@ -43,8 +47,8 @@ Page page = PG_SONAR, back = PG_SONAR;
 enum MenuLv { MN_ROOT, MN_MODE, MN_SRC, MN_SOUND, MN_INFO };
 int focus = 0, sonar_i = -1, wifi_src = 0, bt_src = 0;
 MenuLv menu_lv = MN_ROOT;
-bool beep_on = true, have_pin = false, sim = true, quit = false;
-lv_obj_t *help_box = nullptr;
+bool beep_on = false, have_pin = false, sim = true, quit = false;
+lv_obj_t *help_box = nullptr, *esc_box = nullptr;
 uint32_t pin = 0, beep_at = 0, flash_until = 0;
 det::Cat mode = det::CAT_ALL;
 uic::View view = uic::V_WIFI;
@@ -54,7 +58,7 @@ lv_obj_t *scr = nullptr, *header = nullptr, *radar = nullptr, *side = nullptr;
 radar::Style style{};
 CzOpts opt;
 int frame_n = 0;
-bool self_ok = true;
+bool self_ok = true, dash_ok = false;
 
 lv_color_t C(uint16_t v) { return lv_color_make(((v >> 11) & 0x1f) << 3, ((v >> 5) & 0x3f) << 2, (v & 0x1f) << 3); }
 lv_color_t hex(uint32_t v) { return lv_color_hex(v); }
@@ -71,6 +75,13 @@ void sim_tick() {
   det::report(det::WIFI, fl, (int8_t)(rssi - 8), 11, det::traitBit(det::AP) | det::traitBit(det::G24), sig::FLOCK);
   det::report(det::BLE, ble, (int8_t)(rssi + 6), 0, det::traitBit(det::TRK), sig::TRK | sig::RANDOM_ADDR);
   det::report(det::DRONE, dr, (int8_t)(rssi - 4), 6, 0, 0);
+}
+
+void seed_dash() {
+  for (int i = 0; i < 9; i++) {
+    const uint8_t mac[6] = {0x02, 0xD4, 0x00, 0x00, 0x10, (uint8_t)(0xA0 + i)};
+    det::report(det::WIFI, mac, (int8_t)(-42 - i), 6, det::traitBit(det::AP) | det::traitBit(det::G24), 0);
+  }
 }
 
 void counts_refresh() {
@@ -95,8 +106,10 @@ void contact_text(char *b, size_t n) {
   char id[5], badges[32];
   uic::tag4(shown.id, id);
   uic::badgeStr(shown.badges, badges, sizeof badges, true);
-  snprintf(b, n, "%s %s\n%d dBm %s\nch %u\nangle indicative", id, uic::kindName(shown.kind),
-           det::smoothed(shown), rssi::zone(det::smoothed(shown)), shown.channel);
+  const char *nm = cz::lookup_ssid(shown.id);
+  if (!nm) nm = "";
+  snprintf(b, n, "%s %s%s%s\n%d dBm %s\nch %u\nangle indicative", id, uic::kindName(shown.kind),
+           nm[0] ? "\n" : "", nm, det::smoothed(shown), rssi::zone(det::smoothed(shown)), shown.channel);
   if (badges[0]) { strncat(b, "\n", n - strlen(b) - 1); strncat(b, badges, n - strlen(b) - 1); }
 }
 
@@ -160,6 +173,19 @@ void dismiss_help() {
   if (help_box) { lv_obj_delete(help_box); help_box = nullptr; }
   help_mark();
 }
+void show_esc_hint() {
+  if (!scr || esc_box) return;
+  esc_box = lv_obj_create(scr);
+  lv_obj_set_pos(esc_box, 36, 68);
+  lv_obj_set_size(esc_box, 248, 32);
+  lv_obj_set_style_bg_color(esc_box, hex(0x04140c), 0);
+  lv_obj_set_style_bg_opa(esc_box, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_color(esc_box, C(CYD32_COL_AMBER), 0);
+  lv_obj_set_style_border_width(esc_box, 1, 0);
+  lv_obj_set_style_pad_all(esc_box, 4, 0);
+  lv_obj_remove_flag(esc_box, LV_OBJ_FLAG_SCROLLABLE);
+  lab(esc_box, "Hold ESC to quit", 48, 8, &lv_font_unscii_8, CYD32_COL_WHITE);
+}
 void show_help() {
   if (!scr || help_box) return;
   help_box = lv_obj_create(scr);
@@ -176,8 +202,8 @@ void show_help() {
       "Z C   back select\n"
       "Fn+F/X/Z/C  same\n"
       "Enter select\n"
-      "Esc or 4   sonar\n"
-      "5 dash 6 crea 7 menu\n"
+      "4 sonar   5 dash\n"
+      "6 crea    7 menu\n"
       "8 mode    Q quit",
       6, 4, &lv_font_unscii_8, CYD32_COL_WHITE);
 }
@@ -241,6 +267,7 @@ void paint_sonar() {
   det::Entry ents[32];
   const int n = det::snapshot(ents, 32, mode);
   if (sonar_i >= n) sonar_i = n - 1;
+  if (sonar_i < 0 && n > 0) sonar_i = 0;
   radar::Contact cs[32];
   const uint32_t now = millis();
   for (int i = 0; i < n; i++) {
@@ -285,7 +312,7 @@ void fill_body(lv_obj_t *s) {
     det::LogEvt logs[8];
     int n = 0;
     if (view == uic::V_LOG) n = det::logSnapshot(logs, 6);
-    else n = det::snapshot(ents, 96, view == uic::V_WIFI ? det::CAT_WIFI : view == uic::V_BLE ? det::CAT_BLE : view == uic::V_RID ? det::CAT_RID : det::CAT_ALL);
+    else n = det::snapshot(ents, 8, view == uic::V_WIFI ? det::CAT_WIFI : view == uic::V_BLE ? det::CAT_BLE : view == uic::V_RID ? det::CAT_RID : det::CAT_ALL);
     int row = 0;
     if (view == uic::V_TAGGED) {
       det::Entry all[96];
@@ -395,6 +422,7 @@ void fill_body(lv_obj_t *s) {
 void open_page(Page p) {
   const bool keep_help = help_box != nullptr;
   help_box = nullptr;
+  esc_box = nullptr;
   if (page == PG_CREA) crea_close();
   feed::stop();
   if (p != page) focus = 0;
@@ -533,6 +561,7 @@ int run_ui(const CzOpts &o) {
   det::begin();
   creature::begin();
   det::setSonarCat(det::CAT_ALL);
+  if (o.self_test) seed_dash();
   if (!sim) {
     std::string helper = o.helper ? o.helper : "";
     if (helper.empty() && access("/usr/share/APPLaunch/bin/cyd32-awus-helper", X_OK) == 0)
@@ -552,21 +581,23 @@ int run_ui(const CzOpts &o) {
   }
   style_scope();
   open_page(PG_SONAR);
-  if (!sim) {
-    tone_init();
-    if (beep_on) tone_beep();
-  }
   if (!o.self_test && !help_known()) show_help();
+  header_text();
+  if (page == PG_SONAR) paint_sonar();
+  lv_timer_handler();
+  if (!sim) tone_init();
   const int limit = o.frames > 0 ? o.frames : (o.self_test ? 40 : 0);
   while (!quit && (limit == 0 || frame_n < limit)) {
     counts_refresh();
     beep_poll();
     header_text();
-    if (page == PG_SONAR) paint_sonar();
+    if (page == PG_SONAR) { paint_sonar(); refresh_side(); }
     if (o.self_test) {
       if (frame_n == 12) on_act(CZ_TAB3);
-      else if (frame_n == 22) on_act(CZ_TAB2);
-      else if (frame_n == 30) on_act(CZ_TAB4);
+      else if (frame_n == 22) {
+        on_act(CZ_TAB2);
+        if (page == PG_DASH) dash_ok = true;
+      } else if (frame_n == 30) on_act(CZ_TAB4);
     }
     lv_timer_handler();
     usleep(5000);
@@ -576,9 +607,9 @@ int run_ui(const CzOpts &o) {
   if (!sim) live_stop();
   if (o.self_test) {
     const auto c = det::counts();
-    self_ok = c.wifi >= 1 && c.ble >= 1 && c.drone >= 1 && creature::hatched();
-    fprintf(stderr, "self-test %s wifi=%u ble=%u drone=%u hatched=%d\n", self_ok ? "OK" : "FAIL",
-            c.wifi, c.ble, c.drone, creature::hatched() ? 1 : 0);
+    self_ok = dash_ok && c.wifi >= 9 && c.ble >= 1 && c.drone >= 1 && creature::hatched();
+    fprintf(stderr, "self-test %s wifi=%u ble=%u drone=%u hatched=%d dash9=%d\n", self_ok ? "OK" : "FAIL",
+            c.wifi, c.ble, c.drone, creature::hatched() ? 1 : 0, dash_ok ? 1 : 0);
     return self_ok ? 0 : 1;
   }
   return 0;
@@ -586,4 +617,5 @@ int run_ui(const CzOpts &o) {
 }  // namespace czui
 
 void cz_act(int act) { czui::on_act(act); }
+void cz_esc_hint() { czui::show_esc_hint(); }
 int cz_app(const CzOpts &o) { return czui::run_ui(o); }

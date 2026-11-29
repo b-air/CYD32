@@ -4,6 +4,7 @@
 // any interface that is not the built-in brcmfmac chip.
 #include "radio.hpp"
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -25,16 +26,57 @@ bool mac_at(const std::string &s, size_t i, uint8_t mac[6]) {
   }
   return true;
 }
+struct Saved { uint8_t mac[6]; char name[33]; bool on; };
+Saved saved[48];
+int saved_n = 0;
+std::string clean_ssid(const std::string &raw) {
+  std::string out;
+  for (unsigned char c : raw) {
+    if (c == '\r') continue;
+    if (c < 32 || c > 126) continue;
+    if (out.size() < 32) out.push_back((char)c);
+  }
+  while (!out.empty() && out.back() == ' ') out.pop_back();
+  size_t b = 0;
+  while (b < out.size() && out[b] == ' ') b++;
+  if (b) out.erase(0, b);
+  return out;
+}
+void save_name(const uint8_t mac[6], const std::string &name) {
+  if (name.empty()) return;
+  for (int i = 0; i < saved_n; i++) {
+    if (!saved[i].on || memcmp(saved[i].mac, mac, 6) != 0) continue;
+    snprintf(saved[i].name, sizeof saved[i].name, "%s", name.c_str());
+    return;
+  }
+  if (saved_n >= 48) return;
+  auto &s = saved[saved_n++];
+  memcpy(s.mac, mac, 6);
+  snprintf(s.name, sizeof s.name, "%s", name.c_str());
+  s.on = true;
+}
 }  // namespace
+
+const char *scan_ssid(const uint8_t mac[6]) {
+  for (int i = saved_n - 1; i >= 0; i--)
+    if (saved[i].on && memcmp(saved[i].mac, mac, 6) == 0 && saved[i].name[0]) return saved[i].name;
+  return "";
+}
 
 int parse_iw_scan(const std::string &text, std::vector<Bss> &out) {
   out.clear();
+  saved_n = 0;
   Bss cur{};
+  std::string cur_name;
   bool have = false, got_sig = false, got_freq = false;
   auto flush = [&]() {
-    if (have && got_sig && got_freq) out.push_back(cur);
+    if (have && got_sig && got_freq) {
+      out.push_back(cur);
+      if (!cur_name.empty()) save_name(cur.mac, cur_name);
+    }
     have = got_sig = got_freq = false;
     cur = Bss{};
+    cur_name.clear();
   };
   size_t i = 0;
   while (i < text.size()) {
@@ -54,6 +96,11 @@ int parse_iw_scan(const std::string &text, std::vector<Bss> &out) {
       continue;
     }
     if (!have) continue;
+    const auto ssid = line.find("SSID:");
+    if (ssid != std::string::npos) {
+      cur_name = clean_ssid(line.substr(ssid + 5));
+      continue;
+    }
     const auto sig = line.find("signal:");
     if (sig != std::string::npos) {
       const double db = std::atof(line.c_str() + sig + 7);

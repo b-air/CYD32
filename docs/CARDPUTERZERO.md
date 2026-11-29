@@ -16,8 +16,10 @@ package, then log in again so group `audio` applies:
 sudo apt install ./cyd32_0.3.1-4_arm64.deb
 ```
 
-The icon appears in the carousel. `Q`, or Esc on the SONAR screen, returns
-there. The first install adds the installing account (or `pi`) to groups
+The icon appears in the carousel. `Q` returns there. Key 4 returns to the
+sonar. A short Esc shows "Hold ESC to quit" and does not quit. A long Esc
+is left for the launcher, which sends SIGTERM. Sound starts muted, with no
+chirp. The first install adds the installing account (or `pi`) to groups
 `cyd32` and `audio` when that uid is at least 1000. An upgrade adds nobody.
 Group `audio` can also record from the microphone. CYD32 is receive-only
 and never records. A new login session is required before that account can
@@ -29,12 +31,11 @@ sudo usermod -a -G audio USER
 
 ## SSH test
 
-Do not stop LightDM and do not kill the launcher.
+Open the app from the carousel. This command only talks to the helper. It
+does not open the framebuffer.
 
 ```sh
-systemctl --user stop APPLaunch
-/usr/share/APPLaunch/bin/cyd32-ui --self-test; echo "code=$?"
-systemctl --user start APPLaunch
+{ printf 'DETECT\nPORTS\nQUIT\n'; } | /usr/bin/time -f '%e' /usr/share/APPLaunch/bin/cyd32-awus-helper serve
 ```
 
 ## Update

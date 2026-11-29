@@ -7,6 +7,7 @@
 #include "bearing.h"
 #include "privacy.h"
 #include "signatures.h"
+#include <stdio.h>
 #include <string.h>
 namespace cz {
 namespace {
@@ -116,6 +117,42 @@ void take_ssid(const uint8_t *ies, int len, const uint8_t *&ssid, int &ssid_len)
     ssid_len = ies[1];
   }
 }
+void copy_ssid(char *dst, int cap, const uint8_t *p, int n) {
+  if (!dst || cap < 2) return;
+  dst[0] = 0;
+  if (!p || n <= 0) return;
+  int w = 0;
+  for (int i = 0; i < n && w + 1 < cap; i++) {
+    const unsigned char c = p[i];
+    if (c < 32 || c > 126) continue;
+    dst[w++] = (char)c;
+  }
+  while (w > 0 && dst[w - 1] == ' ') w--;
+  dst[w] = 0;
+  int b = 0;
+  while (dst[b] == ' ') b++;
+  if (b > 0) memmove(dst, dst + b, (size_t)(w - b + 1));
+}
+struct MacName { uint8_t mac[6]; char name[33]; bool on; };
+MacName mac_names[32];
+int mac_name_i = 0;
+void remember_mac_name(const uint8_t mac[6], const char *name) {
+  if (!mac || !name || !name[0]) return;
+  for (auto &s : mac_names) {
+    if (!s.on || memcmp(s.mac, mac, 6) != 0) continue;
+    snprintf(s.name, sizeof s.name, "%s", name);
+    return;
+  }
+  auto &s = mac_names[mac_name_i++ % 32];
+  memcpy(s.mac, mac, 6);
+  snprintf(s.name, sizeof s.name, "%s", name);
+  s.on = true;
+}
+const char *mac_name_of(const uint8_t mac[6]) {
+  for (const auto &s : mac_names)
+    if (s.on && memcmp(s.mac, mac, 6) == 0 && s.name[0]) return s.name;
+  return "";
+}
 }  // namespace
 
 bool parse_monitor_frame(const uint8_t *p, size_t n, RxFrame &out) {
@@ -151,6 +188,9 @@ bool parse_monitor_frame(const uint8_t *p, size_t n, RxFrame &out) {
     const uint8_t *ssid = nullptr;
     int ssid_len = 0;
     if (ie_len > 0) take_ssid(f + 36, ie_len, ssid, ssid_len);
+    char nm[33];
+    copy_ssid(nm, (int)sizeof nm, ssid, ssid_len);
+    if (nm[0]) remember_mac_name(mac, nm);
     uint8_t badges = sig::wifi(mac, ssid, ssid_len);
     if (bearing::isRandomized(mac)) badges |= sig::RANDOM_ADDR;
     out.accepted = true;
@@ -160,8 +200,14 @@ bool parse_monitor_frame(const uint8_t *p, size_t n, RxFrame &out) {
   } else if (subtype == 4) {
     const int ie_len = (int)len > 24 ? (int)len - 24 : 0;
     uint8_t traits = band;
+    const uint8_t *ssid = nullptr;
+    int ssid_len = 0;
+    if (ie_len > 0) take_ssid(f + 24, ie_len, ssid, ssid_len);
+    char nm[33];
+    copy_ssid(nm, (int)sizeof nm, ssid, ssid_len);
+    if (nm[0]) remember_mac_name(mac, nm);
     if (ie_len > 0) traits |= classify_ies(f + 24, ie_len, 0, false);
-    uint8_t badges = sig::wifi(mac, nullptr, 0);
+    uint8_t badges = sig::wifi(mac, ssid, ssid_len);
     if (bearing::isRandomized(mac)) badges |= sig::RANDOM_ADDR;
     out.accepted = true;
     out.kind = det::WIFI;
@@ -172,7 +218,7 @@ bool parse_monitor_frame(const uint8_t *p, size_t n, RxFrame &out) {
 }
 
 namespace {
-struct Note { uint32_t id; uint16_t mhz; };
+struct Note { uint32_t id; uint16_t mhz; char name[33]; };
 Note notes[128];
 int note_i = 0;
 }  // namespace
@@ -185,7 +231,9 @@ void ingest_bss(const uint8_t mac[6], int8_t rssi, uint16_t mhz) {
   uint8_t traits = det::traitBit(det::AP);
   if (mhz >= 2400 && mhz < 2500) traits |= det::traitBit(det::G24);
   else if (mhz >= 5000 && mhz < 5925) traits |= det::traitBit(det::G5);
-  uint8_t badges = sig::wifi(mac, nullptr, 0);
+  const char *known = mac_name_of(mac);
+  const uint8_t *named = known && known[0] ? (const uint8_t *)known : nullptr;
+  uint8_t badges = sig::wifi(mac, named, named ? (int)strlen(known) : 0);
   if (bearing::isRandomized(mac)) badges |= sig::RANDOM_ADDR;
   RxFrame f{};
   f.accepted = true;
@@ -202,8 +250,26 @@ void ingest_bss(const uint8_t mac[6], int8_t rssi, uint16_t mhz) {
 void ingest_frame(const RxFrame &f) {
   if (!f.accepted) return;
   const uint32_t id = privacy::macId(f.mac);
-  notes[note_i++ % 128] = Note{id, f.mhz};
+  Note n{};
+  n.id = id;
+  n.mhz = f.mhz;
+  const char *nm = mac_name_of(f.mac);
+  if (nm && nm[0]) snprintf(n.name, sizeof n.name, "%s", nm);
+  notes[note_i++ % 128] = n;
   det::report(f.kind, f.mac, f.rssi, f.channel, f.traits, f.badges);
+}
+
+void ingest_named(const uint8_t mac[6], int8_t rssi, uint16_t mhz, const char *name) {
+  if (name && name[0]) remember_mac_name(mac, name);
+  ingest_bss(mac, rssi, mhz);
+}
+
+const char *lookup_ssid(uint32_t id) {
+  for (int k = 0; k < 128; k++) {
+    const int i = (note_i - 1 - k + 256) % 128;
+    if (notes[i].id == id && notes[i].name[0]) return notes[i].name;
+  }
+  return "";
 }
 
 uint16_t lookup_mhz(uint32_t id) {

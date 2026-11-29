@@ -17,6 +17,10 @@
 #include <unistd.h>
 #include <vector>
 namespace fs = std::filesystem;
+namespace cz {
+const char *scan_ssid(const uint8_t mac[6]);
+const char *lookup_ssid(uint32_t id);
+}
 
 static int fails = 0, checks = 0;
 #define CHECK(c) do { checks++; if (!(c)) { fails++; std::cerr << "FAIL " << __FILE__ << ":" << __LINE__ << "  " << #c << "\n"; } } while (0)
@@ -148,6 +152,11 @@ static void test_detect(const fs::path &sys) {
   CHECK(cz::parse_iw_scan(sample, rows) == 1);
   CHECK(rows[0].mac[0] == 0xaa && rows[0].mac[5] == 0xff);
   CHECK(rows[0].rssi == -40 && rows[0].mhz == 2437);
+  const std::string named =
+      "BSS aa:bb:cc:dd:ee:ff(on wlan0)\n\tSSID: Cafe Net\n\tsignal: -40.00 dBm\n\tfreq: 2437\n";
+  CHECK(cz::parse_iw_scan(named, rows) == 1);
+  const uint8_t cafe[6] = {0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff};
+  CHECK(std::string(cz::scan_ssid(cafe)) == "Cafe Net");
   const GpsView gps = gps_view();
   CHECK(gps.code != nullptr && gps.code[0] != 0);
   const char *cards = " 0 [vc4hdmi        ]: vc4-hdmi\n 1 [es8389          ]: simple-card - es8389\n";
@@ -271,6 +280,7 @@ static void test_frames() {
   const auto counts = det::counts();
   CHECK(counts.wifi >= 1);
   CHECK(cz::lookup_mhz(privacy::macId(addr)) == 2412);
+  CHECK(std::string(cz::lookup_ssid(privacy::macId(addr))) == "test");
 }
 
 static void test_ble() {
