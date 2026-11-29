@@ -103,19 +103,29 @@ lv_obj_t *lab(lv_obj_t *p, const char *t, int x, int y, const lv_font_t *f, uint
 void contact_text(char *b, size_t n) {
   snprintf(b, n, "no contact");
   if (!have_shown) return;
-  char id[5], badges[32];
-  uic::tag4(shown.id, id);
+  char id[9], badges[40], band[48];
+  privacy::idToStr(shown.id, id);
   uic::badgeStr(shown.badges, badges, sizeof badges, true);
   const char *nm = cz::lookup_ssid(shown.id);
   if (!nm) nm = "";
-  snprintf(b, n, "%s %s%s%s\n%d dBm %s\nch %u\nangle indicative", id, uic::kindName(shown.kind),
-           nm[0] ? "\n" : "", nm, det::smoothed(shown), rssi::zone(det::smoothed(shown)), shown.channel);
-  if (badges[0]) { strncat(b, "\n", n - strlen(b) - 1); strncat(b, badges, n - strlen(b) - 1); }
+  const uint16_t mhz = cz::lookup_mhz(shown.id);
+  if (mhz >= 5925)
+    snprintf(band, sizeof band, "6 GHz  ch %u  %u MHz", shown.channel, mhz);
+  else if (mhz >= 5000)
+    snprintf(band, sizeof band, "5 GHz  ch %u  %u MHz", shown.channel, mhz);
+  else if (mhz)
+    snprintf(band, sizeof band, "2.4 GHz  ch %u  %u MHz", shown.channel, mhz);
+  else
+    snprintf(band, sizeof band, "ch %u", shown.channel);
+  snprintf(b, n, "%s  %s\n%s%s%d dBm  %s\n%s\n%s\nbearing %u",
+           id, uic::kindName(shown.kind), nm[0] ? nm : "", nm[0] ? "\n" : "",
+           det::smoothed(shown), rssi::zone(det::smoothed(shown)), band,
+           badges[0] ? badges : "-", shown.bearing);
 }
 
 void refresh_side() {
   if (!side) return;
-  char b[80];
+  char b[256];
   contact_text(b, sizeof b);
   lv_label_set_text(side, b);
 }
@@ -233,7 +243,7 @@ void beep_poll() {
 
 void style_scope() {
   memset(&style, 0, sizeof style);
-  style.cx = 78; style.cy = 64; style.rim = 52;
+  style.cx = 90; style.cy = 66; style.rim = 58;
   style.rings[0] = (int16_t)rssi::radius(-50, style.rim, 6, style.rim - 6);
   style.rings[1] = (int16_t)rssi::radius(-65, style.rim, 6, style.rim - 6);
   style.rings[2] = (int16_t)rssi::radius(-80, style.rim, 6, style.rim - 6);
@@ -296,11 +306,13 @@ void open_page(Page p);
 void fill_body(lv_obj_t *s) {
   const int y0 = kHead + 2;
   if (page == PG_SONAR) {
-    radar = radar::create(s, 0, kHead, 168, kH - kHead - kTabs, style);
+    radar = radar::create(s, 0, kHead, 184, kH - kHead - kTabs, style);
     paint_sonar();
-    char b[80];
+    char b[256];
     contact_text(b, sizeof b);
-    side = lab(s, b, 170, y0, &lv_font_montserrat_12, CYD32_COL_WHITE);
+    side = lab(s, b, 188, y0, &lv_font_montserrat_12, CYD32_COL_WHITE);
+    lv_obj_set_width(side, kW - 188 - 4);
+    lv_label_set_long_mode(side, LV_LABEL_LONG_WRAP);
     return;
   }
   if (page == PG_DASH) {

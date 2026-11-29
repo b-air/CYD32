@@ -7,7 +7,14 @@
 #include <poll.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
+#ifndef HCIDEVUP
+#define HCIDEVUP _IOW('H', 201, int)
+#endif
+#ifndef HCIDEVDOWN
+#define HCIDEVDOWN _IOW('H', 202, int)
+#endif
 #ifndef AF_BLUETOOTH
 #define AF_BLUETOOTH 31
 #endif
@@ -82,14 +89,43 @@ bool wait_status(int fd, uint16_t opcode, std::string &err) {
   err = "hci no status";
   return false;
 }
+const char *write_why() {
+  if (errno == ENODEV || errno == ENETDOWN || errno == EHOSTDOWN) return "down";
+  if (errno == EBUSY || errno == EAGAIN || errno == EWOULDBLOCK) return "busy";
+  if (errno == EPERM || errno == EACCES) return "perm";
+  return "failed";
+}
 bool write_cmd(int fd, const cz::HciCmd &cmd, std::string &err) {
-  if (write(fd, cmd.bytes, cmd.len) != (ssize_t)cmd.len) {
-    err = "hci write";
+  const ssize_t n = write(fd, cmd.bytes, cmd.len);
+  if (n != (ssize_t)cmd.len) {
+    err = n < 0 ? write_why() : "failed";
     return false;
   }
-  if (cmd.len < 3) { err = "hci write"; return false; }
+  if (cmd.len < 3) { err = "failed"; return false; }
   const uint16_t opcode = (uint16_t)(cmd.bytes[1] | (cmd.bytes[2] << 8));
   return wait_status(fd, opcode, err);
+}
+int raised_idx = -1;
+int raised_fd = -1;
+bool bring_up(int fd, int idx) {
+  if (ioctl(fd, HCIDEVUP, idx) == 0) {
+    raised_idx = idx;
+    raised_fd = fd;
+    return true;
+  }
+  return errno == EALREADY;
+}
+void down_if_raised(int fd) {
+  if (fd < 0 || raised_idx < 0 || fd != raised_fd) return;
+  const int idx = raised_idx;
+  raised_idx = -1;
+  raised_fd = -1;
+  (void)ioctl(fd, HCIDEVDOWN, idx);
+}
+bool scan_cmds(int fd, std::string &err) {
+  const cz::HciCmd params = cz::le_set_scan_params_passive();
+  const cz::HciCmd enable = cz::le_set_scan_enable(true);
+  return write_cmd(fd, params, err) && write_cmd(fd, enable, err);
 }
 bool set_filter(int fd, bool le_meta, std::string &err) {
   HciFilter flt{};
@@ -108,29 +144,37 @@ int open_passive_hci(const std::string &hci_name, std::string &err) {
   const int idx = hci_index(hci_name);
   if (idx < 0) { err = "bad hci name"; return -1; }
   const int fd = socket(AF_BLUETOOTH, SOCK_RAW, BTPROTO_HCI);
-  if (fd < 0) { err = "hci socket"; return -1; }
+  if (fd < 0) { err = hci_name + " socket"; return -1; }
   sockaddr_hci addr;
   memset(&addr, 0, sizeof addr);
   addr.hci_family = AF_BLUETOOTH;
   addr.hci_dev = (unsigned short)idx;
   addr.hci_channel = 0;
   if (bind(fd, (sockaddr *)&addr, sizeof addr) != 0) {
-    err = "hci bind";
+    err = hci_name + " bind";
     close(fd);
     return -1;
   }
   if (!set_filter(fd, false, err)) {
+    err = hci_name + " filter";
+    down_if_raised(fd);
     close(fd);
     return -1;
   }
-  const HciCmd params = le_set_scan_params_passive();
-  const HciCmd enable = le_set_scan_enable(true);
-  if (!write_cmd(fd, params, err) || !write_cmd(fd, enable, err)) {
+  const bool up = bring_up(fd, idx);
+  if (!scan_cmds(fd, err) && !(bring_up(fd, idx) && scan_cmds(fd, err))) {
+    std::string why = err;
+    if (why.compare(0, 4, "hci ") == 0) why.erase(0, 4);
+    if (why.empty() || why == "read" || why == "no status") why = up ? "failed" : "down";
+    err = hci_name + " " + why;
+    down_if_raised(fd);
     close(fd);
     return -1;
   }
   // Command events stay. LE Meta (0x3E) is added once the scan is enabled.
   if (!set_filter(fd, true, err)) {
+    err = hci_name + " filter";
+    down_if_raised(fd);
     close(fd);
     return -1;
   }
@@ -142,6 +186,8 @@ void close_passive_hci(int fd) {
   if (fd < 0) return;
   const HciCmd off = le_set_scan_enable(false);
   (void)write(fd, off.bytes, off.len);
+  // Only an adapter this session raised with HCIDEVUP. An already-up hci0 stays up.
+  down_if_raised(fd);
   close(fd);
 }
 }  // namespace cz

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 CYD32 contributors
 // I4 playback for the shared creature sprites. The frame format matches
-// src/ui.cpp; this file is the 320x170 layout (zoom stays near 1.0).
+// src/ui.cpp. On the 320x170 screen the sprite sits in the left third and
+// the text sits in the right half.
 #include "creature_view.hpp"
 #include "cyd32_palette.h"
 #include "creature.h"
@@ -16,7 +17,10 @@ namespace {
 constexpr int kSpr = 64;
 constexpr size_t kI4 = kSpr * kSpr / 2;
 constexpr size_t kRgb = kSpr * kSpr * 3;
-const uint16_t kZoom[4] = {200, 230, 256, 288};
+// Size 4 draws about 107 px, the left third of the 320 px screen.
+const uint16_t kZoom[4] = {300, 344, 384, 428};
+constexpr int kPivotX = 53, kPivotY = 140;
+constexpr int kRightX = 115, kRightW = 160;
 uint8_t *pool, *i4, *draw, *rgb;
 lv_obj_t *img, *info, *toast, *parent;
 lv_image_dsc_t dsc;
@@ -186,11 +190,11 @@ void tick(lv_timer_t *) {
   if (feed_btn) lv_obj_set_style_text_color(feed_btn, C(focus == 1 ? CYD32_COL_AMBER : CYD32_COL_CYAN), 0);
   paint();
 }
-lv_obj_t *lab(lv_obj_t *p, const char *t, int x, int y) {
+lv_obj_t *lab(lv_obj_t *p, const char *t, int x, int y, const lv_font_t *font) {
   lv_obj_t *o = lv_label_create(p);
   lv_label_set_text(o, t);
   lv_obj_set_pos(o, x, y);
-  lv_obj_set_style_text_font(o, &lv_font_montserrat_12, 0);
+  lv_obj_set_style_text_font(o, font, 0);
   return o;
 }
 }  // namespace
@@ -204,12 +208,13 @@ void crea_open(lv_obj_t *p) {
   }
   memset(&dsc, 0, sizeof dsc);
   img = lv_image_create(p);
-  lv_obj_set_pos(img, 4, 8);
-  info = lab(p, "", 96, 2);
-  lv_obj_set_width(info, 210);
-  pet = lab(p, "PET", 96, 100);
-  feed_btn = lab(p, "FEED", 160, 100);
-  toast = lab(p, "", 96, 78);
+  lv_obj_set_pos(img, kPivotX - kSpr / 2, kPivotY - kSpr);
+  info = lab(p, "", kRightX, 18, &lv_font_montserrat_14);
+  lv_obj_set_width(info, kRightW);
+  lv_label_set_long_mode(info, LV_LABEL_LONG_WRAP);
+  pet = lab(p, "PET", kRightX, 118, &lv_font_montserrat_14);
+  feed_btn = lab(p, "FEED", kRightX + 64, 118, &lv_font_montserrat_14);
+  toast = lab(p, "", kRightX, 96, &lv_font_montserrat_14);
   lv_obj_set_style_text_color(toast, C(CYD32_COL_AMBER), 0);
   const auto *spec = creature::spec();
   egg = !creature::hatched();
@@ -238,7 +243,8 @@ void crea_select() {
     }
   } else if (parent) {
     feed::Spec f{};
-    f.x0 = 250; f.y0 = 8; f.mouthX = 36; f.mouthY = 40; f.arm = 7;
+    const int vis = (int)((uint32_t)kSpr * zoom_now() / 256u);
+    f.x0 = 300; f.y0 = 20; f.mouthX = kPivotX; f.mouthY = kPivotY - vis + vis / 3; f.arm = 7;
     f.frame = CYD32_COL_CYAN; f.rotor = CYD32_COL_WHITE; f.crumb = CYD32_COL_AMBER; f.text = CYD32_COL_OK;
     f.font = &lv_font_montserrat_12;
     feed::start(parent, f);
