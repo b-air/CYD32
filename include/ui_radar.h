@@ -37,6 +37,7 @@ struct Style {
   bool sweep;                   // animated sweep (false: static scope, echoes at L3)
   bool keyTicks;                // 2 px G4 marks at 090 / 270 (StopWatch key tags)
   int16_t closeR, veryCloseR;   // dotted CLOSE / VERY CLOSE rings (0 = none), see rssi_track.h
+  int16_t rx, ry;               // ellipse radii; 0 keeps the circular rim (rx == ry == 0)
 };
 
 enum ContactFlag : uint8_t { CLOSE = 0x01, STALE = 0x02 };

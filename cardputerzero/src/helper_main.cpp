@@ -111,8 +111,34 @@ int serve() {
   signal(SIGINT, on_sig);
   signal(SIGTERM, on_sig);
   signal(SIGHUP, on_sig);
-  std::string line, armed_if;
-  int pfd = -1, bfd = -1;
+  std::string line, armed_if, ble_want, ble_shown;
+  int pfd = -1, bfd = -1, ble_cool = 0, wifi_cool = 0;
+  auto ble_close = [&]() {
+    if (bfd >= 0) { cz::close_passive_hci(bfd); bfd = -1; }
+  };
+  auto say_bt = [&](const std::string &note) {
+    std::string n = note;
+    if (n.find("write") != std::string::npos || n.size() > 16) n = "hci failed";
+    if (n == ble_shown) return;
+    ble_shown = n;
+    std::cout << "BT " << n << "\n" << std::flush;
+  };
+  auto ble_open = [&](bool announce) -> std::string {
+    std::string err;
+    if (ble_want.empty()) { err = "no hci"; return err; }
+    ble_close();
+    bfd = cz::open_passive_hci(ble_want, err);
+    if (bfd < 0) {
+      ble_cool = 8;
+      if (err.empty() || err.find("write") != std::string::npos) err = "hci failed";
+      if (announce) say_bt(err);
+    } else {
+      ble_cool = 0;
+      err.clear();
+      if (announce) say_bt(ble_want);
+    }
+    return err;
+  };
   auto restore_now = [&]() {
     if (pfd >= 0) { close(pfd); pfd = -1; }
     if (bfd >= 0) { cz::close_passive_hci(bfd); bfd = -1; }
@@ -218,7 +244,10 @@ int serve() {
           std::cout << "END " << rows.size() << "\n" << std::flush;
         } else if (cmd == "BLE" || cmd.compare(0, 4, "BLE ") == 0 || cmd == "BLEOFF") {
           if (cmd == "BLEOFF") {
-            if (bfd >= 0) { cz::close_passive_hci(bfd); bfd = -1; }
+            ble_want.clear();
+            ble_close();
+            ble_shown.clear();
+            ble_cool = 0;
             std::cout << "OK\n" << std::flush;
             continue;
           }
@@ -229,16 +258,18 @@ int serve() {
           const std::string internal = cz::find_internal_hci(kSys);
           const std::string usb = cz::find_usb_hci(kSys);
           if (!cz::hci_name_ok(want) || (want != internal && want != usb)) {
+            ble_want.clear();
+            ble_close();
             std::cout << "ERR no hci\n" << std::flush;
             continue;
           }
-          std::string err;
-          if (bfd >= 0) { cz::close_passive_hci(bfd); bfd = -1; }
-          bfd = cz::open_passive_hci(want, err);
+          ble_want = want;
+          const std::string err = ble_open(false);
           std::cout << (bfd < 0 ? "ERR " + err : "OK " + want) << "\n" << std::flush;
         } else if (cmd == "STOP") {
           if (pfd >= 0) { close(pfd); pfd = -1; }
-          if (bfd >= 0) { cz::close_passive_hci(bfd); bfd = -1; }
+          ble_want.clear();
+          ble_close();
           std::cout << "OK\n" << std::flush;
         } else if (cmd == "RESTORE") {
           restore_now();
@@ -250,10 +281,22 @@ int serve() {
     }
     if (fds[0].revents & (POLLERR | POLLHUP | POLLNVAL)) break;
     auto read_sock = [&](int &fd, int slot, bool wifi) {
-      if (fd < 0 || slot >= nfd || !(fds[slot].revents & POLLIN)) return;
+      if (fd < 0 || slot >= nfd) return;
+      const short rev = fds[slot].revents;
+      if (rev & (POLLERR | POLLHUP | POLLNVAL)) {
+        if (wifi) { close(fd); fd = -1; wifi_cool = 8; }
+        else { ble_close(); ble_cool = 8; }
+        return;
+      }
+      if (!(rev & POLLIN)) return;
       uint8_t buf[2048];
       const ssize_t n = recv(fd, buf, sizeof buf, 0);
-      if (n <= 0) return;
+      if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return;
+      if (n <= 0) {
+        if (wifi) { if (fd >= 0) close(fd); fd = -1; wifi_cool = 8; }
+        else { ble_close(); ble_cool = 8; }
+        return;
+      }
       if (wifi) {
         cz::RxFrame rx;
         if (cz::parse_monitor_frame(buf, (size_t)n, rx) && rx.accepted)
@@ -267,6 +310,18 @@ int serve() {
     int slot = 1;
     if (pfd >= 0) read_sock(pfd, slot++, true);
     if (bfd >= 0) read_sock(bfd, slot, false);
+    if (bfd < 0 && !ble_want.empty() && !g_stop) {
+      if (ble_cool > 0) ble_cool--;
+      else ble_open(true);
+    }
+    if (pfd < 0 && session.armed() && !armed_if.empty() && !g_stop) {
+      if (wifi_cool > 0) wifi_cool--;
+      else {
+        std::string err;
+        pfd = cz::open_rx_socket(armed_if, err);
+        if (pfd < 0) wifi_cool = 8;
+      }
+    }
   }
   restore_now();
   return 0;

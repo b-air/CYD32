@@ -44,8 +44,10 @@ const char *held_name(const uint8_t mac[6]) {
 }
 int to_child = -1, from_child = -1;
 pid_t child = -1;
-std::string pending, status = "SIM";
-bool up = false;
+std::string pending, status = "SIM", helper_path;
+bool up = false, stopping = false;
+uint32_t restart_at = 0;
+int restart_wait = 1000;
 size_t hop_i = 0;
 uint32_t next_hop = 0, next_scan = 0;
 int wifi_pick = 0, bt_pick = 0;  // 0 auto, 1 dongle/usb, 2 built-in
@@ -78,6 +80,9 @@ bool unhex(const std::string &s, std::vector<uint8_t> &out) {
   }
   return true;
 }
+void child_died();
+void note_status();
+bool note_bt_line(const std::string &line);
 void ingest_line(const std::string &line) {
   if (line.compare(0, 6, "FRAME ") == 0) {
     std::vector<uint8_t> raw;
@@ -96,7 +101,7 @@ bool read_some() {
   char buf[1024];
   const ssize_t n = read(from_child, buf, sizeof buf);
   if (n > 0) { pending.append(buf, buf + n); return true; }
-  if (n == 0) { up = false; status = "helper closed"; return false; }
+  if (n == 0) { child_died(); return false; }
   return errno == EAGAIN || errno == EWOULDBLOCK;
 }
 // Pull complete lines. Reply lines (not FRAME/ADV) are returned via `reply` when non-null.
@@ -119,6 +124,7 @@ bool transact(const std::string &cmd, std::string &reply, int timeout_ms) {
     std::string line;
     while (take_line(line)) {
       if (line.compare(0, 6, "FRAME ") == 0 || line.compare(0, 4, "ADV ") == 0) { ingest_line(line); continue; }
+      if (note_bt_line(line)) continue;
       reply = line;
       return true;
     }
@@ -144,8 +150,44 @@ std::string wifi_fail(const std::string &reply) {
 std::string bt_fail(const std::string &reply) {
   std::string err = reply.compare(0, 4, "ERR ") == 0 ? reply.substr(4) : reply;
   if (err == "no hci") return err;
-  if (err.size() > 16 || err.empty()) return "hci failed";
+  if (err.find("write") != std::string::npos || err.size() > 16 || err.empty()) return "hci failed";
   return err;
+}
+bool note_bt_line(const std::string &line) {
+  if (line.compare(0, 3, "BT ") != 0) return false;
+  std::string n = line.substr(3);
+  if (n.find("write") != std::string::npos || n.size() > 16 || n.empty()) n = "hci failed";
+  bt_note = n;
+  if (n.compare(0, 3, "hci") == 0 && n.find(' ') == std::string::npos) bt_now = n;
+  note_status();
+  return true;
+}
+void drop_pipes() {
+  if (to_child >= 0) { close(to_child); to_child = -1; }
+  if (from_child >= 0) { close(from_child); from_child = -1; }
+  pending.clear();
+  up = false;
+}
+void reap_child(bool force) {
+  if (child <= 0) return;
+  int st = 0;
+  const pid_t r = waitpid(child, &st, force ? 0 : WNOHANG);
+  if (r == 0 && force) {
+    kill(child, SIGTERM);
+    waitpid(child, &st, 0);
+    child = -1;
+    return;
+  }
+  if (r == child || r < 0) child = -1;
+}
+void child_died() {
+  drop_pipes();
+  reap_child(false);
+  if (child > 0) reap_child(true);
+  using_dongle = false;
+  wifi_now.clear();
+  bt_now.clear();
+  if (!stopping) restart_at = millis() + (uint32_t)restart_wait;
 }
 void take_name_line(const std::string &line) {
   if (line.size() < 18 || line.compare(0, 5, "NAME ") != 0 || line[17] != ' ') return;
@@ -222,8 +264,9 @@ void apply_radio() {
   } else {
     std::string off;
     transact("BLEOFF", off, 800);
-    if (!transact("BLE " + bt, reply, 1500) || reply.compare(0, 2, "OK") != 0) {
-      transact("BLEOFF", off, 800);
+    if (!transact("BLE " + bt, reply, 5000) || reply.compare(0, 2, "OK") != 0) {
+      // The helper retries a dead socket. BLEOFF here would drop that retry
+      // and is the path that used to power down an adapter we do not own.
       bt_now.clear();
       bt_note = bt_fail(reply);
     } else {
@@ -257,6 +300,8 @@ bool collect_scan(int timeout_ms) {
         }
         if (!ok) continue;
         cz::ingest_named(mac, (int8_t)atoi(rest.c_str() + s1 + 1), (uint16_t)atoi(rest.c_str() + s2 + 1), held_name(mac));
+      } else if (note_bt_line(line)) {
+        continue;
       } else if (line.compare(0, 4, "END ") == 0 || line.compare(0, 4, "ERR ") == 0) {
         return line.compare(0, 4, "END ") == 0;
       } else if (line.compare(0, 6, "FRAME ") == 0 || line.compare(0, 4, "ADV ") == 0) {
@@ -269,8 +314,26 @@ bool collect_scan(int timeout_ms) {
 }
 }  // namespace
 
+bool try_restart() {
+  if (stopping || helper_path.empty() || up) return false;
+  if ((int32_t)(millis() - restart_at) < 0) return false;
+  std::string err;
+  if (!live_start(helper_path, "/sys", err)) {
+    restart_wait = restart_wait < 4000 ? restart_wait * 2 : 4000;
+    restart_at = millis() + (uint32_t)restart_wait;
+    status = err.empty() || err.size() > 24 ? "helper down" : err;
+    return false;
+  }
+  restart_wait = 1000;
+  return true;
+}
 bool live_start(const std::string &helper, const std::string &sysfs, std::string &err) {
   (void)sysfs;  // helper privileged modes are hard-coded to /sys
+  helper_path = helper;
+  if (up || child > 0 || to_child >= 0) {
+    drop_pipes();
+    reap_child(true);
+  }
 
   int in[2], out[2];
   if (pipe(in) != 0 || pipe(out) != 0) { err = "pipe"; status = err; return false; }
@@ -289,11 +352,19 @@ bool live_start(const std::string &helper, const std::string &sysfs, std::string
   from_child = out[0];
   fcntl(from_child, F_SETFL, O_NONBLOCK);
   std::string reply;
-  if (!transact("DETECT", reply, 1500)) { err = "helper did not answer DETECT"; status = err; live_stop(); return false; }
+  if (!transact("DETECT", reply, 1500)) {
+    err = "helper did not answer DETECT";
+    status = err;
+    drop_pipes();
+    reap_child(true);
+    return false;
+  }
   if (!transact("PORTS", reply, 1500) || reply.compare(0, 6, "PORTS ") != 0) {
     err = "helper did not answer PORTS";
     status = err;
-    live_stop();
+    if (to_child >= 0) (void)write(to_child, "QUIT\n", 5);
+    drop_pipes();
+    reap_child(true);
     return false;
   }
   dongle_if = field_of(reply, "dongle=");
@@ -302,15 +373,22 @@ bool live_start(const std::string &helper, const std::string &sysfs, std::string
   bt_usb = field_of(reply, "usb=");
   up = true;
   apply_radio();
+  if (!up) { err = "helper down"; return false; }
   err.clear();
   return true;
 }
 
 void live_poll() {
-  if (!up) return;
-  read_some();
+  if (stopping) return;
+  if (!up) { try_restart(); return; }
+  if (child > 0) {
+    int st = 0;
+    if (waitpid(child, &st, WNOHANG) == child) { child = -1; child_died(); return; }
+  }
+  if (!read_some() && !up) return;
   std::string line;
   while (take_line(line)) {
+    if (note_bt_line(line)) continue;
     if (line.compare(0, 5, "NAME ") == 0) { take_name_line(line); continue; }
     if (line.compare(0, 4, "BSS ") == 0) continue;
     ingest_line(line);
@@ -353,6 +431,7 @@ void live_poll() {
 }
 
 void live_stop() {
+  stopping = true;
   if (to_child >= 0) {
     const char *msg = "RESTORE\nQUIT\n";
     (void)write(to_child, msg, strlen(msg));

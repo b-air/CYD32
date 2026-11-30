@@ -71,6 +71,11 @@ HciCmd le_set_scan_enable(bool on) {
   return pack(kOpScanEnable, d, sizeof d);
 }
 
+HciCmd hci_reset() {
+  // HCI Reset, opcode 0x0C03. Used only after this session brought an adapter up.
+  return pack(0x0C03, nullptr, 0);
+}
+
 bool parse_le_adv_report(const uint8_t *evt, size_t n, std::vector<AdvReport> &out) {
   out.clear();
   if (n < 5 || evt[0] != kHciEvent || evt[1] != kLeMeta) return false;

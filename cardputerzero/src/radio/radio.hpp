@@ -120,6 +120,7 @@ uint16_t lookup_mhz(uint32_t id);
 bool parse_le_adv_report(const uint8_t *evt, size_t n, std::vector<AdvReport> &out);
 HciCmd le_set_scan_params_passive();
 HciCmd le_set_scan_enable(bool on);
+HciCmd hci_reset();
 void ingest_adv(const AdvReport &a);
 
 std::string find_internal_hci(const std::string &sys_root);

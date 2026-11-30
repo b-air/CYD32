@@ -54,7 +54,7 @@ det::Cat mode = det::CAT_ALL;
 uic::View view = uic::V_WIFI;
 det::Entry shown{};
 bool have_shown = false;
-lv_obj_t *scr = nullptr, *header = nullptr, *radar = nullptr, *side = nullptr;
+lv_obj_t *scr = nullptr, *header = nullptr, *radar = nullptr, *side = nullptr, *side_id = nullptr;
 radar::Style style{};
 CzOpts opt;
 int frame_n = 0;
@@ -100,8 +100,9 @@ lv_obj_t *lab(lv_obj_t *p, const char *t, int x, int y, const lv_font_t *f, uint
   return o;
 }
 
-void contact_text(char *b, size_t n) {
-  snprintf(b, n, "no contact");
+void contact_text(char *head, size_t nh, char *body, size_t nb) {
+  snprintf(head, nh, "no contact");
+  if (nb) body[0] = 0;
   if (!have_shown) return;
   char id[9], badges[40], band[48];
   privacy::idToStr(shown.id, id);
@@ -109,25 +110,29 @@ void contact_text(char *b, size_t n) {
   const char *nm = cz::lookup_ssid(shown.id);
   if (!nm) nm = "";
   const uint16_t mhz = cz::lookup_mhz(shown.id);
+  // Split the band at the field boundary so "5620 MHz" stays on its own line.
   if (mhz >= 5925)
-    snprintf(band, sizeof band, "6 GHz  ch %u  %u MHz", shown.channel, mhz);
+    snprintf(band, sizeof band, "6 GHz  ch %u\n%u MHz", shown.channel, mhz);
   else if (mhz >= 5000)
-    snprintf(band, sizeof band, "5 GHz  ch %u  %u MHz", shown.channel, mhz);
+    snprintf(band, sizeof band, "5 GHz  ch %u\n%u MHz", shown.channel, mhz);
   else if (mhz)
-    snprintf(band, sizeof band, "2.4 GHz  ch %u  %u MHz", shown.channel, mhz);
+    snprintf(band, sizeof band, "2.4 GHz  ch %u\n%u MHz", shown.channel, mhz);
   else
     snprintf(band, sizeof band, "ch %u", shown.channel);
-  snprintf(b, n, "%s  %s\n%s%s%d dBm  %s\n%s\n%s\nbearing %u",
-           id, uic::kindName(shown.kind), nm[0] ? nm : "", nm[0] ? "\n" : "",
+  snprintf(head, nh, "%s  %s", id, uic::kindName(shown.kind));
+  snprintf(body, nb, "%s%s%d dBm  %s\n%s\n%s\nbearing %u",
+           nm[0] ? nm : "", nm[0] ? "\n" : "",
            det::smoothed(shown), rssi::zone(det::smoothed(shown)), band,
            badges[0] ? badges : "-", shown.bearing);
 }
 
 void refresh_side() {
-  if (!side) return;
-  char b[256];
-  contact_text(b, sizeof b);
-  lv_label_set_text(side, b);
+  if (!side || !side_id) return;
+  char head[48], body[256];
+  contact_text(head, sizeof head, body, sizeof body);
+  lv_label_set_text(side_id, head);
+  lv_obj_set_style_text_color(side_id, C(have_shown ? CYD32_COL_CYAN : CYD32_COL_WHITE), 0);
+  lv_label_set_text(side, body);
 }
 
 void paint_sonar();
@@ -243,12 +248,10 @@ void beep_poll() {
 
 void style_scope() {
   memset(&style, 0, sizeof style);
-  style.cx = 90; style.cy = 66; style.rim = 58;
-  style.rings[0] = (int16_t)rssi::radius(-50, style.rim, 6, style.rim - 6);
-  style.rings[1] = (int16_t)rssi::radius(-65, style.rim, 6, style.rim - 6);
-  style.rings[2] = (int16_t)rssi::radius(-80, style.rim, 6, style.rim - 6);
-  style.closeR = style.rings[0];
-  style.veryCloseR = (int16_t)rssi::radius(-42, style.rim, 6, style.rim - 6);
+  // Oval scope: 184x132 box, centre (92,66), rx 88, ry 61. Rings are similar ellipses.
+  style.cx = 92; style.cy = 66; style.rim = 88;
+  style.rx = 88; style.ry = 61;
+  style.rings[0] = 22; style.rings[1] = 44; style.rings[2] = 66;
   style.bg = CYD32_SONAR_BG_CYD;
   style.ringCol = CYD32_SONAR_G2;
   style.wedge = cyd32_sonar_wedge_cyd;
@@ -308,9 +311,11 @@ void fill_body(lv_obj_t *s) {
   if (page == PG_SONAR) {
     radar = radar::create(s, 0, kHead, 184, kH - kHead - kTabs, style);
     paint_sonar();
-    char b[256];
-    contact_text(b, sizeof b);
-    side = lab(s, b, 188, y0, &lv_font_montserrat_12, CYD32_COL_WHITE);
+    char head[48], body[256];
+    contact_text(head, sizeof head, body, sizeof body);
+    side_id = lab(s, head, 188, y0, &lv_font_montserrat_12, have_shown ? CYD32_COL_CYAN : CYD32_COL_WHITE);
+    lv_obj_set_width(side_id, kW - 188 - 4);
+    side = lab(s, body, 188, y0 + 15, &lv_font_montserrat_12, CYD32_COL_WHITE);
     lv_obj_set_width(side, kW - 188 - 4);
     lv_label_set_long_mode(side, LV_LABEL_LONG_WRAP);
     return;
@@ -440,6 +445,7 @@ void open_page(Page p) {
   if (p != page) focus = 0;
   page = p;
   side = nullptr;
+  side_id = nullptr;
   lv_obj_t *old = scr;
   scr = lv_obj_create(nullptr);
   lv_obj_set_style_bg_color(scr, hex(CYD32_SONAR_BG_CYD_HEX), 0);
