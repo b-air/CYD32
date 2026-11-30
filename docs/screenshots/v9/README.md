@@ -5,7 +5,7 @@ version strings in these images are **EXAMPLE DATA**.
 
 - `reference/`: archived design reference renders (1x, RGB565-quantised)
   from the v9 design package. They show the earlier screen set, not the
-  `v0.2.0-test6` firmware; use `firmware-host-b6/` for the current screens.
+  `v0.2.0-test6` firmware; use `firmware-host-b6/` for the latest captured screens.
 - `firmware-host/`: the real `src/ui.cpp` / `src/ui_round.cpp` /
   `src/ui_radar.cpp` rendered on a PC with LVGL 9.2.2 (32-bit build, the
   board's `lv_conf.h`, 40-line partial draw buffer) and stubbed data. On the
@@ -20,7 +20,8 @@ version strings in these images are **EXAMPLE DATA**.
 - The StopWatch `firmware-host/` images were re-rendered after
   `v0.2.0-test3` (full-panel layout, larger text, A / B key tags at 310 /
   050 deg, tab band on every screen, outlined menu).
-- `firmware-host-b6/`: **the current screens** (`v0.2.0-test6`) for both targets,
+- `firmware-host-b6/`: **the latest captured screens**, captured on `v0.2.0-test6`
+  (not yet re-captured for `v0.2.0-test7`) for both targets,
   rendered the same way from the real UI, detections, beep and creature code
   with synthetic addresses: SONAR in ALL mode and in TRK mode with the
   proximity BEEP on (`02`), DASHBOARD (COUNTERS, then the WIFI, BLE, RID,
