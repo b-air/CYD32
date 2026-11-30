@@ -259,9 +259,9 @@ source URL; scan data is never reachable over the network.
 
 ## Releases
 
-See [docs/RELEASING.md](docs/RELEASING.md). OTA images are no longer signed:
-the firmware does not check any signature, so the signing steps described
-there are not needed to install a build.
+See [docs/RELEASING.md](docs/RELEASING.md). Firmware images are not signed
+and no key is used: the same `firmware-<board>.bin` is installed over USB or
+uploaded in a LAN update session.
 
 ## Installation Information (AGPL-3.0 section 6)
 

@@ -2,21 +2,11 @@
 <!-- SPDX-FileCopyrightText: 2026 CYD32 contributors -->
 # Releasing CYD32
 
-Requirements on the signing machine: `git`, `openssl`, `bash`, PlatformIO only
-if you build locally.
+Firmware images are **not signed** and no key is used anywhere: OTA is
+unsigned, LAN-only, for my own devices (README, *Updating over the local
+network*). Requirements: `git`, `gh`, PlatformIO only if you build locally.
 
-## 1. One-time: create the signing key (locally)
-
-```bash
-scripts/gen-key.sh 0          # private: ~/.config/cyd32/keys/ota_priv_0.pem (600)
-git add keys/ota_pub_0.pem && git commit -m "Add OTA public key (slot 0)"
-```
-
-Back up the private key offline. Never commit or upload it. Slot 1
-(`scripts/gen-key.sh 1`) is for rotation: ship a firmware containing both public
-keys, then start signing with the new one.
-
-## 2. Tag the release
+## 1. Tag the release
 
 ```bash
 git tag -a v0.2.0 -m "v0.2.0" && git push origin v0.2.0
@@ -30,33 +20,21 @@ The `release` workflow builds the **unsigned** images
 attestation, and publishes a GitHub release. The job fails if the source
 archive is missing.
 
-## 3. Sign locally and upload
+## 2. Check the downloads
 
 ```bash
 gh release download v0.2.0 -p '*.bin' -p SHA256SUMS -D dist/v0.2.0
 cd dist/v0.2.0 && grep '\.bin$' SHA256SUMS | sha256sum -c && cd -
 gh attestation verify dist/v0.2.0/firmware-cyd.bin -R <owner>/CYD32
 gh attestation verify dist/v0.2.0/firmware-m5stack-stopwatch.bin -R <owner>/CYD32
-scripts/sign.sh dist/v0.2.0/firmware-cyd.bin dist/v0.2.0/firmware-cyd-signed.bin 0
-scripts/sign.sh dist/v0.2.0/firmware-m5stack-stopwatch.bin dist/v0.2.0/firmware-m5stack-stopwatch-signed.bin 0
-gh release upload v0.2.0 dist/v0.2.0/firmware-cyd-signed.bin dist/v0.2.0/firmware-m5stack-stopwatch-signed.bin
 ```
 
-The `SHA256SUMS` published by the workflow is generated before signing, so it
-does not list the `-signed.bin` files. After uploading them, regenerate it from
-every release asset and replace it:
-
-```bash
-gh release download v0.2.0 -D dist/v0.2.0-all
-cd dist/v0.2.0-all && rm SHA256SUMS && LC_ALL=C sha256sum * > SHA256SUMS && sha256sum -c --strict SHA256SUMS && cd -
-gh release upload v0.2.0 dist/v0.2.0-all/SHA256SUMS --clobber
-```
-
-A signed image is the unsigned `.bin` plus the 96-byte trailer (format in
-`include/ota_sig.h`). Use the signed file for OTA; the unsigned file is for
-USB. Sign both targets with the same slot-0 key. Each image embeds
-`CYD32-TARGET:<env>`; the device rejects a file built for the other board
-before `set_boot_partition`.
+Nothing is added to the release after the workflow: the same
+`firmware-<env>.bin` is used for the USB install and for a LAN OTA upload.
+Each image embeds `CYD32-TARGET:<env>`; the device rejects a file built for
+the other board before `set_boot_partition`. Test pre-releases
+(`vX.Y.Z-testN`) are published by the `fw-prerelease` workflow (manual run
+from `main`).
 
 ## Flash a release over USB
 

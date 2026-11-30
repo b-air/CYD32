@@ -10,7 +10,7 @@
 
 > ⚠️ **HARDWARE TEST STATUS.** `v0.2.0-test6` is a preview test build, **not tested on hardware yet** (neither board). Follow these steps to test it, and expect problems.
 
-> ⚠️ **UNSIGNED IMAGES.** `v0.2.0-test6` has **no `-signed.bin` files**: its firmware files are for the **USB install only**. Signed images come back before the public phase, for the OTA tests. Section 4 (OTA) applies once a release with signed files exists.
+> ⚠️ **UNSIGNED IMAGES.** CYD32 firmware images are **not signed**, by design. `v0.2.0-test6` is for the **USB install only**. OTA (section 4) is **unsigned, LAN-only, for my own devices**; it needs a build that includes the LAN update session (built from `main` after `v0.2.0-test6`), installed over USB first.
 
 > ℹ️ **WHAT `v0.2.0-test6` CHANGES** (full list: [`CHANGELOG.md`](../CHANGELOG.md); screens and keys: [`NAVIGATION.md`](NAVIGATION.md)).
 > - **StopWatch Wi-Fi start-up fixed** (it stayed off on `v0.2.0-test5`, `W!`). **ABOUT** now shows the Wi-Fi status and free RAM on both boards.
@@ -39,7 +39,7 @@ This guide explains, for each device:
 
 1. how to download the files and check them,
 2. how to do the **first install over USB from a computer, using only a web browser** (no command line),
-3. how to install **later updates over Wi-Fi from an iPhone** (OTA).
+3. how to install **later updates over the local network from a computer** (unsigned, LAN-only OTA, builds after `v0.2.0-test6`).
 
 ---
 
@@ -57,9 +57,9 @@ This guide explains, for each device:
 |---|---|---|
 | First install over USB (4 files, all required) | `bootloader-cyd.bin`, `partitions-cyd.bin`, `boot_app0-cyd.bin`, `firmware-cyd.bin` | `bootloader-m5stack-stopwatch.bin`, `partitions-m5stack-stopwatch.bin`, `boot_app0-m5stack-stopwatch.bin`, `firmware-m5stack-stopwatch.bin` |
 | Update from `v0.2.0-test5` over USB (1 file, see the top of this guide) | `firmware-cyd.bin` at `0x10000` | `firmware-m5stack-stopwatch.bin` at `0x10000` |
-| Later updates over Wi-Fi (OTA, from the iPhone) | not in `v0.2.0-test6` (no signed file) | not in `v0.2.0-test6` (no signed file) |
+| Later updates over the local network (OTA, from a computer, section 4) | not in `v0.2.0-test6` (USB only); later builds: `firmware-cyd.bin` | not in `v0.2.0-test6` (USB only); later builds: `firmware-m5stack-stopwatch.bin` |
 
-- **No signed files in this release.** OTA updates need a `*-signed.bin` file signed by the maintainer. `v0.2.0-test6` is an unsigned test build, so it has none; signed images come back before the public phase, for the OTA tests. The SHA-256 values in this guide come from the release `SHA256SUMS` and match GitHub's own checksums.
+- **No signed files, by design.** The same `firmware-*.bin` is used for the USB install and, on builds after `v0.2.0-test6`, for the unsigned LAN OTA (section 4). The SHA-256 values in this guide come from the release `SHA256SUMS` and match GitHub's own checksums.
 - **There is no merged image.** The release has no single "merged" `.bin`, for either device. Earlier versions of this guide said the StopWatch's first install used "a merged image at `0x0`", but no such file is produced by the release workflow. You flash the **four separate files** at the offsets given below. Writing those four files is the same as writing a merged image.
 - Never use a file made for the other device.
 
@@ -71,7 +71,7 @@ This guide explains, for each device:
   - CYD: its USB-to-serial chip is a **CH340** (some batches use a **CP210x**). Windows and older macOS may need the driver: CH340 <https://learn.sparkfun.com/tutorials/how-to-install-ch340-drivers/all>; for a CP210x, the Silicon Labs CP210x USB to UART VCP driver (from the chip maker, Silicon Labs). Linux has both drivers built in.
   - StopWatch: none. The ESP32-S3 has a built-in USB port that every current OS recognises.
 - **The 4 first-install files** for your device, downloaded to the computer (section 1).
-- For later OTA updates (once a release has signed files): an iPhone with Safari, and the signed `.bin` saved in the **Files** app.
+- For later OTA updates (builds after `v0.2.0-test6`): a computer on the same Wi-Fi network as the device, with `curl` and `sha256sum` (macOS: `shasum -a 256`), and the network name and WPA2 passphrase (section 5).
 
 ### 0.4 Flash settings at a glance (verified)
 
@@ -135,7 +135,7 @@ Enter these exact four rows in the web flasher. The offsets were checked against
 | `0xe000` | [boot_app0-cyd.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test6/boot_app0-cyd.bin) | 8,192 | `f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0` |
 | `0x10000` | [firmware-cyd.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test6/firmware-cyd.bin) | 1,633,872 | `9c528f006a57f094d5de708a91558fea0fe16e89b14dbd16b80c64d7c0cb3734` |
 
-For later OTA updates: no signed file in `v0.2.0-test6` (unsigned test build).
+For later OTA updates: `v0.2.0-test6` has no LAN OTA (USB only). From later builds, the same `firmware-<board>.bin` is uploaded over the local network (section 4).
 
 Important: on the CYD (ESP32) the bootloader goes at **`0x1000`**, not `0x0`. Set the flasher's **Flash Mode `dio`**, **Flash Frequency `40m`** and **Flash Size `4MB`** (verified in the image headers, see 0.4).
 
@@ -200,7 +200,7 @@ Every step is one screen or one field of <https://espressif.github.io/esptool-js
 
 ### 2.4 How to know it worked (CYD)
 
-- Boot screen (green phosphor radar): the **CYD32** logo and the **PASSIVE RF SONAR** title over a rotating sweep, **DEFENSIVE SONAR** under them, a progress bar, **BLE OK / WIFI OK / RID OK**, the hint **Hold BOOT 3 s: unsigned update**, **BOOT / SELF-TEST** and **% / LOAD** in the top corners and the version in the bottom-left corner. A thin scanline walks down the screen and the titles jump by 2-3 px every few seconds: this is intended.
+- Boot screen (green phosphor radar): the **CYD32** logo and the **PASSIVE RF SONAR** title over a rotating sweep, **DEFENSIVE SONAR** under them, a progress bar, **BLE OK / WIFI OK / RID OK** (`v0.2.0-test6` also shows the hint **Hold BOOT 3 s: unsigned update**; later builds drop it), **BOOT / SELF-TEST** and **% / LOAD** in the top corners and the version in the bottom-left corner. A thin scanline walks down the screen and the titles jump by 2-3 px every few seconds: this is intended.
   (`v0.2.0-test2` showed **CYD32**, then **passive RF sonar - v0.2.0-test2**.)
 - After about 3 seconds, the first screen is the **SONAR**. The 4 tabs **SONAR / DASH / CREA / MENU** are at the bottom. The creature (**CREA**) starts as an egg, hatches at the first device, then grows with the number of distinct radio sources.
 - The header reads **`CYD32 W0012 B0034 R0000`** (Wi-Fi, BLE and Remote ID contacts seen in the last 60 s). **`W!`** in red instead of the Wi-Fi count means that the Wi-Fi scanner failed to start; BLE keeps working. Report the `wifi:` and `scanner:` lines of the serial console (2.5) if you see it.
@@ -252,8 +252,8 @@ entry 0x400805e4
   [boot  <ms>] detections ok
   [boot  <ms>] creature ...
   [boot  <ms>] creature ok
-  [boot  <ms>] fw_status ...
-  [boot  <ms>] fw_status ok
+  [boot  <ms>] ota_wifi ...      (fw_status on v0.2.0-test6)
+  [boot  <ms>] ota_wifi ok
   [boot  <ms>] hw ...
   [boot  <ms>] tft.init (ILI9341 HSPI, XPT2046 VSPI) ...
   [boot  <ms>] tft.init (ILI9341 HSPI, XPT2046 VSPI) ok
@@ -306,7 +306,7 @@ ESP32-S3R8, 16 MB flash, 8 MB PSRAM, 466×466 round AMOLED, two buttons: **KEYA*
 | `0xe000` | [boot_app0-m5stack-stopwatch.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test6/boot_app0-m5stack-stopwatch.bin) | 8,192 | `f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0` |
 | `0x10000` | [firmware-m5stack-stopwatch.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test6/firmware-m5stack-stopwatch.bin) | 1,740,544 | `be186d7d7c4b9694d8b941ee7b02dd2e8e52dae651d81c5db26913a951f7cd27` |
 
-For later OTA updates: no signed file in `v0.2.0-test6` (unsigned test build).
+For later OTA updates: `v0.2.0-test6` has no LAN OTA (USB only). From later builds, the same `firmware-<board>.bin` is uploaded over the local network (section 4).
 
 Important: on the StopWatch (ESP32-S3) the bootloader goes at **`0x0`**, not `0x1000`. All the other offsets are the same as on the CYD. Set **Flash Mode `dio`**, **Flash Frequency `80m`** and **Flash Size `16MB`** (verified in the image headers, see 0.4). (`boot_app0` is the same file for both boards; both copies have the same SHA-256.)
 
@@ -374,7 +374,7 @@ Every step is one screen or one field of <https://espressif.github.io/esptool-js
 
 ### 3.4 How to know it worked (StopWatch)
 
-- Round boot screen (green phosphor radar on a pure black background): the **M5Stack** logo and the **PASSIVE RF SONAR** title over a rotating sweep, **DEFENSIVE SONAR**, **STOPWATCH**, **BLE OK / WIFI OK / RID OK**, **LOAD xx%** with a progress arc on the rim, the version and the hint **Hold KEYA 3 s: unsigned update**. The scanline and the short title jumps are intended.
+- Round boot screen (green phosphor radar on a pure black background): the **M5Stack** logo and the **PASSIVE RF SONAR** title over a rotating sweep, **DEFENSIVE SONAR**, **STOPWATCH**, **BLE OK / WIFI OK / RID OK**, **LOAD xx%** with a progress arc on the rim and the version (`v0.2.0-test6` also shows the hint **Hold KEYA 3 s: unsigned update**; later builds drop it). The scanline and the short title jumps are intended.
 - Then the **SONAR** screen. The curved 4-tab band (**SONAR / DASH / CREA / MENU**) is on every screen. The creature (**CREA**) starts as an egg, hatches at the first device, then grows with the number of distinct radio sources. All screens are phosphor green (not blue or violet); only drones are yellow. The outer bearing ring sits close to the glass edge. Text is larger than in `v0.2.0-test3`.
 - **2.4G** next to the battery means Wi-Fi is scanning. **`W!`** in red instead means that the Wi-Fi scanner failed to start (`v0.2.0-test5` had this problem; `v0.2.0-test6` contains the fix and retries every 30 s); BLE keeps working. Report the ABOUT screen and the `wifi:`, `heap` and `scanner:` lines of the serial console (3.5).
 - In `v0.2.0-test2` the StopWatch screen stayed **black**; that was fixed in `v0.2.0-test3`. If the first frame is not drawn within 5 s, the console prints `first frame NOT done after 5 s` with the free memory (3.5).
@@ -412,80 +412,82 @@ entry 0x403c98d0
 
 ---
 
-## 4. Later updates over Wi-Fi from an iPhone (OTA) — both devices
+## 4. Later updates over the local network (OTA) — both devices
 
-> **Not available with `v0.2.0-test6`.** This release has no signed files. This section applies once a release ships `firmware-cyd-signed.bin` and `firmware-m5stack-stopwatch-signed.bin` (planned before the public phase, for the OTA tests); check their SHA-256 against that release's `SHA256SUMS`.
+> **Unsigned, LAN-only, for my own devices.** Not available in `v0.2.0-test6`: it needs a build that includes the LAN update session (built from `main` after `v0.2.0-test6`), installed **over USB first** (section 2 or 3). The device does not check who built an image: anyone who can touch it, open a session and read its token can install any firmware while the session is open. Use it only on your own devices and on a network you trust.
 
-Use the **signed** file that matches the device: `firmware-cyd-signed.bin` or `firmware-m5stack-stopwatch-signed.bin`.
+Use the normal `firmware-<board>.bin` of the device (`firmware-cyd.bin` or `firmware-m5stack-stopwatch.bin`), never the bootloader, partitions or boot_app0 files. Check its SHA-256 against the release `SHA256SUMS` first.
 
-### 4.1 On the iPhone, before you start
+### 4.1 Before you start
 
-1. In Safari, sign in to GitHub and open the page of the release that has the signed files (in the **Releases** list of the firmware repository).
-2. Under **Assets**, tap the signed file for your device and download it. It goes to the **Files** app (usually **Downloads**). (*iOS dialog wording: to be confirmed.*)
-3. Do this **before** you join the device's hotspot. The hotspot has no internet access.
+1. Set the Wi-Fi network once over USB (section 5).
+2. Use a computer on the **same network and subnet** as the device, with `curl`.
 
-### 4.2 Start update mode on the device
+### 4.2 Open a session on the device (physical gesture)
 
-- **CYD:** tap the **MENU** tab → **OTA** → **Start update mode**.
-- **StopWatch:** open the menu (tap **MENU**, or hold **KEYA + KEYB** together for about 1 second) → tap the **OTA** wedge → tap **Start update mode**, or press **KEYB** (SELECT).
+OTA is **off at every boot**. It never starts on its own.
 
-The device stops scanning and opens a **WPA2 Wi-Fi hotspot for 10 minutes**. The screen shows:
-- a Wi-Fi QR code,
-- `SSID CYD32-xxxx` (4 random characters),
-- `PASS` + 12 random characters (lowercase letters and digits),
-- `192.168.4.1` (the update page address),
-- the remaining time (`m:ss left`),
-- `signed only` (or `UNSIGNED ARMED`, see section 5).
+- **CYD:** tap the **MENU** tab → **OTA**.
+- **StopWatch:** open the menu (tap **MENU**, or hold **KEYA + KEYB** together for about 1 second) → tap the **OTA** wedge.
 
-A new SSID and password are generated every time. Only **one** phone can connect at a time.
+Then **press and hold** the red **Hold 3 s to open** button for **3 seconds** (touch, on both devices; the label counts down, releasing early does nothing; KEYB does not open it). If no network is set, the screen shows the serial commands of section 5 instead of the button.
 
-### 4.3 Connect and upload
+The device stops scanning, joins the network as a client (it never creates an access point) and shows, for the whole session:
+- a red **OTA OPEN** banner,
+- **TOKEN**: 10 random characters (new for every session),
+- the network name and the upload URL `http://<ip>/update` (`joining...` until it has an address),
+- the remaining time (**5 minutes**), the amount received and the wrong-token count (`0/5`),
+- a **Close** button (StopWatch: also a long **KEYA** press).
 
-1. Open the iPhone **Camera**, point it at the QR code and tap the Wi-Fi prompt to join the network. Or, in **Settings → Wi-Fi**, choose `CYD32-xxxx` and type the `PASS` shown on the screen.
-2. Open **Safari** and type exactly **`192.168.4.1`** in the address bar. Use the address, not a name: the page refuses any other host name.
-3. The page **"CYD32 — firmware update"** shows Licence, Version, Commit, Source, **Target**, Status and Keys. Check that **Target** is your device (`cyd` or `m5stack-stopwatch`).
-4. Under **"Signed firmware file (.bin):"**, tap the file field and choose the signed `.bin` in **Files → Downloads**.
-5. Tap **Upload and install**. Keep Safari open and stay close to the device.
-6. On the device:
-   - **CYD:** the amount received (KB), a progress bar and a status message.
-   - **StopWatch:** a 17-segment ring with a percentage, the lines `DOWNLOAD / SHA-256 / FLASH WRITE / REBOOT`, and **DO NOT UNPLUG**.
-   **Do not unplug the device and do not leave the Wi-Fi network** until it restarts.
-7. If it succeeds, Safari shows **OK**, the device shows **signature OK, rebooting**, and it restarts about 2.5 seconds later.
+The session closes after 5 minutes, after a successful update, on **Close**, or after **5 wrong tokens**. The token is then erased and the device restarts in normal, receive-only mode.
+
+### 4.3 Upload from the computer
+
+```bash
+BIN=firmware-cyd.bin                     # or firmware-m5stack-stopwatch.bin
+IP=192.168.1.50                          # shown on the device
+TOKEN=ABCDEFGHJK                         # shown on the device
+SHA=$(sha256sum "$BIN" | cut -d' ' -f1)  # macOS: shasum -a 256 "$BIN" | cut -d' ' -f1
+curl -sS -H "X-CYD32-Token: $TOKEN" -H "X-CYD32-SHA256: $SHA" \
+     -F "fw=@$BIN;type=application/octet-stream" "http://$IP/update"
+```
+
+On the device:
+- **CYD:** the amount received (KB), a progress bar and a status message.
+- **StopWatch:** a 17-segment ring with a percentage and a status message.
+
+**Do not unplug the device** until it restarts. If it succeeds, `curl` prints `installed, rebooting` and the device restarts about 2.5 seconds later. `http://<ip>/` (same computer) shows licence, version, commit, target and source URL.
 
 ### 4.4 What the device checks (in this order)
 
-1. The request comes to `192.168.4.1` and carries the page's session token (if not, the upload is rejected).
-2. The file is not larger than the OTA slot. The file is written to the **inactive** slot as it arrives.
-3. The file starts like an ESP32 image.
-4. The **ECDSA P-256 signature** at the end of the file is valid.
-5. ESP-IDF accepts the image as valid.
-6. The image is built for **this board** (`CYD32-TARGET:cyd` or `CYD32-TARGET:m5stack-stopwatch`). If not, it is rejected **before** the boot slot is changed.
-7. Version: if the new file is **older** than the running one (or has no version), the screen shows **DOWNGRADE** with **Cancel / Install**, and Safari asks you to confirm on the device. The same version (for example `v0.2.0-test1` over `v0.2.0-test1`) is accepted without this question.
+1. The session is open, the request comes from a **private address on the device's own subnet** (RFC 1918 or link-local) and is addressed to the device's IP (`Host`). Otherwise: `forbidden`.
+2. The **token** matches (constant-time comparison). Otherwise: `wrong token`, and the count goes up; at 5 the session closes.
+3. `X-CYD32-SHA256` is present (64 hex digits), and the file is not larger than the inactive OTA slot. The file is written to the **inactive** slot as it arrives and must start like an ESP32 image.
+4. The **SHA-256** of the received file equals `X-CYD32-SHA256`, and the file is at least 64 KB.
+5. ESP-IDF accepts the image as valid (`esp_ota_end`).
+6. The image is built for **this board** (`CYD32-TARGET:cyd` or `CYD32-TARGET:m5stack-stopwatch`).
+7. Version: if the new file is **older** than the running one (or has no version), the screen shows **DOWNGRADE** with **Cancel / Install**, and `curl` gets HTTP 202 (confirm on the device). The same version is accepted without this question.
 8. Only then does the device switch the boot slot and restart.
 
-If anything fails, the device erases the inactive slot and the running firmware stays unchanged. You can try again while the 10 minutes are not over.
+If anything fails, the device erases what it wrote to the inactive slot and the running firmware stays unchanged. You can try again while the session is open.
 
 ### 4.5 After the restart: self-test and rollback
 
-About 8 seconds after it starts, the new firmware tests itself (display, memory, scanner). If the test fails, it rolls back by itself to the previous firmware. Check **About** (see 2.4 / 3.4) to see which version is running.
+About 8 seconds after it starts, the new firmware tests itself (display, memory, scanner). If the test fails, or the first frame never appears, it rolls back by itself to the previous firmware. Check **About** (see 2.4 / 3.4) to see which version is running.
 
 ---
 
-## 5. Unsigned update (one-time exception)
+## 5. Wi-Fi network for OTA (once, over USB)
 
-Use this only to install a file that is **not signed** (for example a test build). It works for **one update, during that boot only**.
+The LAN update session joins an existing Wi-Fi network. Set it once from the serial console (2.5 / 3.5), one command per line:
 
-1. Restart the device (CYD: reset button or unplug/replug; StopWatch: one click on the power button).
-2. **When the boot screen appears** (it shows "Hold BOOT 3 s…" / "Hold KEYA 3 s…"), **hold** the button:
-   - **CYD:** **BOOT**. Hold it only once the splash is showing. If you hold BOOT *before* the reset, the ESP32 starts the USB download mode instead.
-   - **StopWatch:** **KEYA** (yellow).
-   Start holding as soon as the splash appears and hold it **for 3 seconds without letting go**. From `v0.2.0-test2` on, the firmware arms at exactly 3 seconds and the splash waits while you hold the button.
-3. The screen shows **"…held. Arm UNSIGNED update mode?"** with **Cancel** and **Arm unsigned**. Tap **Arm unsigned** within **30 seconds**. Otherwise nothing is armed. On the StopWatch, KEYA or KEYB mean **Cancel**.
-4. A red **UNSIGNED FIRMWARE MODE** banner appears. Start update mode (4.2). The screen and the web page show **UNSIGNED ARMED**.
-5. Upload the unsigned `.bin` (4.3). The arming only applies to the update session you start next (it is not kept if you leave or restart). Within that session, the first unsigned upload uses it up, whether it succeeds or not.
-6. If it succeeds, the device shows **installed (UNSIGNED), rebooting**. After this install, **About** shows `Status Unsigned` and the red banner stays on. Installing a signed file again (OTA) or reflashing over USB removes this status.
+```
+ota-wifi ssid <network name>
+ota-wifi pass <WPA2 passphrase>
+ota-wifi show
+```
 
-Board check, file size, ESP-IDF validation and the downgrade question still apply in this mode. Only the signature check is skipped.
+`ota-wifi show` prints the network name and `passphrase set` (never the passphrase). `ota-wifi clear` erases both. They are stored in the device's NVS, not in the firmware, and are used only during a session you open (section 4.2). A USB reflash with **Erase all** also erases them.
 
 ---
 
@@ -506,15 +508,16 @@ Board check, file size, ESP-IDF validation and the downgrade question still appl
 | Wrong colours on the StopWatch (green looks blue or violet, menu disc pale yellow) | This was the `v0.2.0-test3` bug, fixed in `v0.2.0-test4`. If it still happens, send photos and the serial log (3.5). |
 | Screen completely dark, backlight off | The firmware did not start or the files are wrong: check the console (2.5 / 3.5). No output at all after `entry 0x…`: reflash with **Erase all**. No ROM output: the board is not powered, or the cable is charge-only. |
 | Console line `getBytesLength(): nvs_get_blob len fail: sha NOT_FOUND` | **Harmless.** On a freshly erased device there is no OTA record yet. Builds since `v0.2.0-test2` no longer print it. |
-| Safari: **bad host** | Type exactly `192.168.4.1`. |
-| `rejected: bad session token` | Reload `192.168.4.1` and upload again (the page carries a token for each session). |
-| `file is not signed` | You uploaded the unsigned `firmware-*.bin`. Use `*-signed.bin` (not available in `v0.2.0-test6`; use unsigned mode, section 5), or arm the unsigned mode (section 5). |
-| `invalid signature` / `invalid signature block` | The file is damaged or signed with another key. Download it again and check its SHA-256. |
+| `forbidden` | The computer is not on the device's subnet, uses a non-private address, or used another host name. Use `http://<ip shown on the device>/update` from the same network. |
+| `wrong token` | Type the token shown on the device again (10 characters, capital letters and digits). After 5 wrong tokens the session closes; open a new one. |
+| `missing or invalid X-CYD32-SHA256` / `SHA-256 mismatch` | Send the SHA-256 of the exact file you upload (`sha256sum`). A mismatch means the file changed: download it again and check it against `SHA256SUMS`. |
+| `busy` | Another upload is running, or the device is waiting for a DOWNGRADE answer. |
 | `wrong board (image is for …)` / `wrong board (no target marker)` | The file is for the other device (or not a CYD32 image). Nothing was changed. Use the right file. |
-| `file larger than the OTA slot` / `not an ESP32 image` / `file too short` / `invalid image (esp_ota_end)` | This is not a valid firmware file for this device. Check the file name and SHA-256. |
-| `transfer aborted` | The Wi-Fi connection dropped during the upload. Rejoin the hotspot and try again within the 10 minutes. |
+| `file larger than the OTA slot` / `not an ESP32 image` / `file too small` / `invalid image (esp_ota_end)` | This is not a valid firmware file for this device. Check the file name and SHA-256. |
+| `transfer aborted` | The Wi-Fi connection dropped during the upload. Try again while the session is open. |
 | **DOWNGRADE** on screen | The file is older than the running version. Tap **Install** to accept it or **Cancel**. Without an answer within 2 minutes: `downgrade not confirmed`. |
-| The device restarts on its own during update mode | The 10 minutes are over. Start update mode again. |
+| The device restarts on its own during an OTA session | The 5 minutes are over, Close was used, or 5 wrong tokens were sent. Open a new session (4.2). |
+| The OTA screen shows `ota-wifi` commands instead of the button | No network is set: see section 5. |
 | After an OTA update, the previous version is still running | The new firmware failed its self-test and the device rolled back (4.5). |
 
 ---
@@ -523,12 +526,13 @@ Board check, file size, ESP-IDF validation and the downgrade question still appl
 
 - **USB always works.** CYD32 burns no eFuse and uses no Secure Boot and no flash encryption, so you can always reinstall over USB (section 2 or 3).
 - The web flasher does **not** check which board a file is for. Only the OTA path checks the board. Check the file names carefully before clicking **Program**.
-- **Things not confirmed on this build:** the whole `v0.2.0-test6` firmware on both boards (not hardware-tested yet), including the StopWatch Wi-Fi fix and the proximity beep. Also still to confirm: iOS dialog wording, and the "Official" status after a USB install.
+- **Things not confirmed on this build:** the whole `v0.2.0-test6` firmware on both boards (not hardware-tested yet), including the StopWatch Wi-Fi fix and the proximity beep. Also still to confirm: the LAN OTA session end to end with rollback (builds after `v0.2.0-test6`).
 
 ## Sources
 
 - Firmware repository `b-air/CYD32` at `8bb5917` (`v0.2.0-test6`): `platformio.ini`, `partitions.csv`, `partitions_stopwatch.csv`, `.github/workflows/release.yml`, `docs/RELEASING.md`, `README.md`, `src/main.cpp`, `src/ota_portal.cpp`, `src/ota_sig.cpp`, `src/fw_status.cpp`, `src/ui.cpp`, `src/ui_round.cpp`, `src/hw.cpp`, `src/hw_stopwatch.cpp`, `include/ui_layout_cyd.h`, `include/ui_layout_round.h`, `scripts/pio_pre_build.py`.
 - Release `v0.2.0-test6`: assets and `SHA256SUMS` (checked with `sha256sum -c SHA256SUMS`: 10 OK). Its bootloader, partitions and boot_app0 files were compared byte by byte with the `v0.2.0-test5` ones (identical, both boards). Image headers of the `firmware-*.bin` files: CYD DIO / 40m / 4MB, StopWatch DIO / 80m / 16MB.
+- Firmware repository `b-air/CYD32` at `5fcd3c1` (LAN OTA, sections 4 and 5): `README.md`, `src/ota_portal.cpp`, `src/ota_wifi.cpp`, `src/main.cpp`, `src/ui.cpp`, `src/ui_round.cpp`.
 - First hardware test of `v0.2.0-test1` (CYD), 18 Nov 2026: serial log and screen state.
 - Flash layout: arduino-esp32 2.0.17 `tools/platformio-build.py` (bootloader `0x1000` on ESP32 / `0x0` on ESP32-S3, partitions `0x8000`, boot_app0 `0xe000`); platform-espressif32 `builder/main.py` (application `0x10000`).
 - Web flasher: <https://espressif.github.io/esptool-js/> (page and script read on 18 Nov 2026: field names, Flash Mode/Frequency/Size options per chip, "Erase all", success messages; Flash settings are applied only to the file at the bootloader address).

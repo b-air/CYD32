@@ -17,7 +17,7 @@ MENU has the same 6 entries on both targets:
 | 3 | WARDRIVE | StopWatch: RAM-only log. CYD: microSD export (phase 3, info screen) |
 | 4 | CREATURE | the creature (same as the CREA tab) |
 | 5 | BEEP | toggles the proximity beep; the entry shows BEEP ON / BEEP OFF |
-| 6 | OTA | update mode confirmation |
+| 6 | OTA | LAN update: hold the button 3 s to open a session |
 
 StopWatch: six 60 deg sectors around a hub, SONAR at the top, then clockwise.
 CYD: 2 x 3 buttons. ABOUT (licence, version, source, Wi-Fi status, free RAM)
@@ -80,9 +80,10 @@ CREATURE where they read "PET/FEED" and "OK". On CREATURE the focused button is
 a G4 fill with "B OK" above it. Short A moves that focus and short B confirms
 it. Long presses are unchanged. Touch on a PET or FEED button still runs that
 action. Touch works everywhere. A short press on SONAR pins the next contact
-(like TRACK on DETAIL). On the unsigned-update prompt, B and both long presses
-mean Cancel and A short does nothing; arming stays touch-only. During boot the
-keys are ignored (the 3 s KEYA unsigned-mode gesture belongs to the splash).
+(like TRACK on DETAIL). On MENU > OTA the session opens only with a 3 s touch
+hold on the on-screen button (KEYB does not open it). On the running session
+screen, a long A press closes the session (like the Close button). During boot
+the keys are ignored.
 
 ## Dashboard (DASH)
 
