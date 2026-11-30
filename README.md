@@ -18,25 +18,26 @@ and take on a Cthulhu form as they meet drones broadcasting Remote ID.
 On the StopWatch the v7 sprites are reused and upscaled with an integer
 nearest-neighbour blit at 3x (192 px) into a PSRAM buffer.
 
-## Download (current test build: `v0.2.0-test6`)
+## Download (current test build: `v0.2.0-test7`)
 
-**[`v0.2.0-test6`](https://github.com/b-air/CYD32/releases/tag/v0.2.0-test6)** — pre-release, 24 Nov 2026,
-commit `8bb5917118a2`. **Unsigned (USB install only), not tested on hardware
-yet.** The repository is **private**: sign in to GitHub with an account that
-has access, otherwise every link below shows 404. There is no "Latest"
-release (all builds are pre-releases), so use these links directly.
+**[`v0.2.0-test7`](https://github.com/b-air/CYD32/releases/tag/v0.2.0-test7)** — pre-release, 30 Nov 2026,
+commit `b834095c04fd`. **Unsigned, not tested on hardware yet.** Install it
+over USB first; later updates can use the unsigned LAN OTA (see *Updating over
+the local network* below). The repository is public: the links below open
+without signing in to GitHub. There is no "Latest" release (all builds are
+pre-releases), so use these links directly.
 
 | Board | Firmware (direct link) | Size | SHA-256 |
 |---|---|---|---|
-| CYD | [`firmware-cyd.bin`](https://github.com/b-air/CYD32/releases/download/v0.2.0-test6/firmware-cyd.bin) | 1,633,872 bytes | `9c528f006a57f094d5de708a91558fea0fe16e89b14dbd16b80c64d7c0cb3734` |
-| StopWatch | [`firmware-m5stack-stopwatch.bin`](https://github.com/b-air/CYD32/releases/download/v0.2.0-test6/firmware-m5stack-stopwatch.bin) | 1,740,544 bytes | `be186d7d7c4b9694d8b941ee7b02dd2e8e52dae651d81c5db26913a951f7cd27` |
+| CYD | [`firmware-cyd.bin`](https://github.com/b-air/CYD32/releases/download/v0.2.0-test7/firmware-cyd.bin) | 1,623,680 bytes | `99fcdcf6f3fa38e537937e66ace6cda04954137f0b33d7639485940b34820cff` |
+| StopWatch | [`firmware-m5stack-stopwatch.bin`](https://github.com/b-air/CYD32/releases/download/v0.2.0-test7/firmware-m5stack-stopwatch.bin) | 1,729,872 bytes | `d98b2490347496e61d1c95319b501c66a58a6e351464443d5a1166b4d566357e` |
 
-- **Already on `v0.2.0-test5`?** Flash only the firmware file above at
+- **Already on `v0.2.0-test6`?** Flash only the firmware file above at
   `0x10000`, without Erase all (the other three files did not change):
-  [docs/INSTALL.md](docs/INSTALL.md#already-on-v020-test5-update-with-one-file).
+  [docs/INSTALL.md](docs/INSTALL.md#already-on-v020-test6-update-with-one-file).
 - **First install:** four files per board (bootloader, partitions, boot_app0,
   firmware), step by step in [docs/INSTALL.md](docs/INSTALL.md).
-- All checksums: [`SHA256SUMS`](https://github.com/b-air/CYD32/releases/download/v0.2.0-test6/SHA256SUMS).
+- All checksums: [`SHA256SUMS`](https://github.com/b-air/CYD32/releases/download/v0.2.0-test7/SHA256SUMS).
   Version history: [CHANGELOG.md](CHANGELOG.md).
 
 ## Screens (`v0.2.0-test6`)
