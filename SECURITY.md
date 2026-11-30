@@ -8,9 +8,10 @@ ESP32-2432S028 ("Cheap Yellow Display") and the M5Stack StopWatch.
 
 ## Supported versions
 
-Only the latest published test prerelease (`v0.2.0-testN`) is tracked.
-The current tag is `v0.2.0-test6`. Earlier test prereleases and untagged
-or locally built images are not tracked. There is no stable release yet;
+Only the latest published firmware test prerelease (`vX.Y.Z-testN`, the
+newest one on the [Releases page](https://github.com/b-air/CYD32/releases))
+is tracked. Earlier test prereleases and untagged or locally built images
+are not tracked. There is no stable release yet;
 every published build is a prerelease.
 
 ## Reporting a vulnerability
