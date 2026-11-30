@@ -40,6 +40,7 @@ namespace {
 // former Y3-d tokens map to the v9 greens; yellow #FCEE0A is for drones only;
 // red stays for warnings (unsigned mode, downgrade, failures).
 constexpr uint16_t COL_BG = CYD32_SONAR_BG_SW, COL_YEL = CYD32_SONAR_G4, COL_CYAN = CYD32_SONAR_G5;
+constexpr uint16_t COL_WHITE = 0xFFFF;  // #F8FCF8, the CREA title and stats
 constexpr uint16_t COL_HIT = 0xF80E, COL_OK = CYD32_SONAR_G4, COL_TEXT = CYD32_SONAR_G5;
 constexpr uint16_t COL_DRONE = CYD32_SONAR_DRONE;
 constexpr uint16_t COL_DIM = CYD32_SONAR_G2, COL_GRID = CYD32_SONAR_G1, COL_MISS = CYD32_SONAR_G3;
@@ -131,7 +132,12 @@ constexpr uint32_t kEggIdleMs = 3000;
 uint32_t eggHoldUntil = 0;
 // Egg: the first hatch frame, held until the first detection (creature_rules.h).
 bool eggWait = false;
-constexpr int kCreaPY = 296;      // creature pivot (bottom centre) y
+constexpr int kCreaPY = 288;      // creature pivot (bottom centre) y; was 296
+constexpr int kCreaInfoY = 292;   // two white stat lines, just under the pivot
+constexpr int kCreaBtnX = 12, kCreaBtnY = 222, kCreaBtnW = 84, kCreaBtnH = 52;
+constexpr int kCreaOkY = 204;     // "B OK" sits above the focused button
+lv_obj_t *petBtn = nullptr, *feedBtn = nullptr, *petLbl = nullptr, *feedLbl = nullptr, *okTag = nullptr;
+int creaFocus = 0;                // 0 = PET, 1 = FEED
 constexpr uint32_t kTickMs = 120; // creature timer (3x upscale per compose)
 uint32_t lastAdv = 0, petUntil = 0;
 int petForgot = 0;
@@ -217,8 +223,10 @@ void drawFrame(lv_event_t *e) {
 // --- A / B key tags ---------------------------------------------------------
 // The physical keys sit at about 10 and 2 o'clock: KEYA near bearing 310,
 // KEYB near bearing 050 (user measurement, 18 Nov 2026). Short A = NEXT,
-// short B = SELECT; long A = BACK, long B = SONAR home (shown on the MENU hub). One
-// helper places the tags on every screen: a 2 px G4 tick on the bezel
+// short B = SELECT; long A = BACK, long B = SONAR home (shown on the MENU hub).
+// On CREATURE only, the captions read PET/FEED and OK: short A toggles which
+// action is focused, short B confirms it. The long presses stay the same.
+// One helper places the tags on every screen: a 2 px G4 tick on the bezel
 // pointing at the key, the key letter just inside it (between the 300 / 330
 // and 030 / 060 bearing labels), and the caption further in.
 constexpr int kKeyBrgA = 310, kKeyBrgB = 50;
@@ -442,6 +450,8 @@ void styleChrome() {
   if (keys) lv_obj_remove_flag(keyTicks, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_add_flag(keyTicks, LV_OBJ_FLAG_HIDDEN);
   placeKeyTags(phosphor);
+  lv_label_set_text(keyAL, cur == ui::CREATURE ? "PET/FEED" : "NEXT");
+  lv_label_set_text(keyBL, cur == ui::CREATURE ? "OK" : "SELECT");
   lv_obj_set_style_text_color(keyA, C(CYD32_SONAR_G4), 0);
   lv_obj_set_style_text_color(keyAL, C(CYD32_SONAR_G3), 0);
   lv_obj_set_style_text_color(keyB, C(CYD32_SONAR_G4), 0);
@@ -879,7 +889,7 @@ void refreshWardriving() {
     memset(&c, 0, sizeof c);
     int rad = SW_WARD_RSSI_R(r.rssi);
     if (rad < 8) rad = 8;
-    if (rad > 178) rad = 178;
+    if (rad > 190) rad = 190;  // 6 px inside the 196 px rim
     radar::polar(rad, r.bearing, c.dx, c.dy);  // same indicative bearing as the sonar
     keepClearOfTabs(c);
     c.kind = r.kind == det::DRONE ? radar::DRONE : r.kind == det::BLE ? radar::BLE : radar::WIFI;
@@ -1096,33 +1106,6 @@ void gotoFrame(const cyd32_anim_t *a, uint16_t i) {
   for (uint16_t f = 1; f <= i; f++) applyDelta(a->delta + a->off[f - 1], deltaSlice(a, (uint16_t)(f - 1)));
   animFrame = i;
 }
-void blitTrait(uint8_t *dst, const cyd32_trait_t *tr, int frame, float scale) {
-  if (!tr->px || !tr->anchor || scale <= 0) return;
-  const int nw = (int)(tr->w * scale + 0.5f);
-  const int nh = (int)(tr->h * scale + 0.5f);
-  if (nw < 1 || nh < 1) return;
-  const int sw = (tr->w + 1) / 2;
-  const int inst = tr->inst ? tr->inst : 1;
-  for (int k = 0; k < inst; k++) {
-    const int ax = tr->anchor[frame * 4 + k * 2];
-    const int ay = tr->anchor[frame * 4 + k * 2 + 1];
-    const int px0 = ax + ((int)tr->w - nw) / 2;
-    const int py0 = ay + ((int)tr->h - nh) / 2;
-    for (int j = 0; j < nh; j++) {
-      const int sy = j * tr->h / nh;
-      for (int i = 0; i < nw; i++) {
-        const int sx = i * tr->w / nw;
-        uint8_t v = tr->px[sy * sw + sx / 2];
-        v = (sx & 1) ? (uint8_t)(v & 0x0f) : (uint8_t)(v >> 4);
-        if (!v) continue;
-        const int X = px0 + i, Y = py0 + j;
-        if ((unsigned)X >= kSpr || (unsigned)Y >= kSpr) continue;
-        uint8_t *d = &dst[Y * 32 + X / 2];
-        *d = (X & 1) ? (uint8_t)((*d & 0xF0) | v) : (uint8_t)((*d & 0x0F) | (v << 4));
-      }
-    }
-  }
-}
 void decodeRgb(const uint8_t *src, const uint32_t *pal) {
   uint16_t *rgb = (uint16_t *)rgb64;
   uint8_t *alpha = rgb64 + kSpr * kSpr * 2;
@@ -1167,19 +1150,10 @@ uint16_t currentZoom() {
 }
 void compose() {
   if (!i4Buf || !rgb64 || !rgb192 || !anim || !creaImg) return;
+  // Trait overlays (the flourishes around the sprite) are not drawn. The
+  // unlocked traits stay in creature state; the sprite itself is unchanged,
+  // including the Cthulhu frames.
   memcpy(i4Draw, i4Buf, kI4Size);
-  const uint8_t bits = creature::unlockedTraits();
-  if (bits && curSpec && creature::size() >= 2) {
-    const int nAnc = curSpec->adult_idle ? curSpec->adult_idle->n : 12;
-    const int fr = nAnc ? (int)(animFrame % nAnc) : 0;
-    const float popT = popping && popStart ? backEase((float)(nowMs - popStart) / (float)kPopMs) : 1.f;
-    for (int i = 0; i < 8; i++) {
-      if (!(bits & (uint8_t)(1u << i))) continue;
-      float sc = 1.f;
-      if (popping & (uint8_t)(1u << i)) sc = popT;
-      blitTrait(i4Draw, &curSpec->traits[i], fr, sc);
-    }
-  }
   decodeRgb(i4Draw, anim->pal);
   nnScale3();
   rgbDsc.header.magic = LV_IMAGE_HEADER_MAGIC;
@@ -1275,9 +1249,8 @@ void petCreature() {
   petUntil = lv_tick_get() + 1500;
   ui::refresh();
 }
-void onPet(lv_event_t *) { petCreature(); }
 // FEED: the home-made drone flies into the mouth; +2 XP on the chomp.
-void onFeed(lv_event_t *) {
+void startFeed() {
   const int h = kBig * currentZoom() / 256;
   feed::Spec f{};
   f.x0 = CX + 170; f.y0 = 150;
@@ -1286,6 +1259,40 @@ void onFeed(lv_event_t *) {
   f.frame = CYD32_SONAR_G5; f.rotor = CYD32_SONAR_G4; f.crumb = CYD32_SONAR_G3; f.text = CYD32_SONAR_G5;
   f.font = &lv_font_montserrat_20;
   feed::start(content, f);
+}
+// Focused action: G4 fill and background-coloured text, with "B OK" above it.
+// The other button is an outline. Short A moves the focus; short B runs it.
+void paintCreaFocus() {
+  auto paint = [](lv_obj_t *b, lv_obj_t *l, bool on) {
+    if (!b || !l) return;
+    lv_obj_set_style_bg_color(b, C(on ? CYD32_SONAR_G4 : COL_BG), 0);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    lv_obj_set_style_text_color(l, C(on ? COL_BG : CYD32_SONAR_G4), 0);
+  };
+  paint(petBtn, petLbl, creaFocus == 0);
+  paint(feedBtn, feedLbl, creaFocus == 1);
+  if (okTag) {
+    const int x = creaFocus ? (CYD32_SCREEN_W - kCreaBtnX - kCreaBtnW) : kCreaBtnX;
+    lv_obj_set_pos(okTag, x, kCreaOkY);
+  }
+}
+void onPet(lv_event_t *) { creaFocus = 0; paintCreaFocus(); petCreature(); }
+void onFeed(lv_event_t *) { creaFocus = 1; paintCreaFocus(); startFeed(); }
+void confirmCrea() {
+  if (creaFocus) startFeed();
+  else petCreature();
+}
+lv_obj_t *creaBtn(const char *t, int x, lv_event_cb_t cb, lv_obj_t **lbl) {
+  lv_obj_t *b = box(content, x, kCreaBtnY, kCreaBtnW, kCreaBtnH, COL_BG);
+  lv_obj_set_style_border_color(b, C(CYD32_SONAR_G4), 0);
+  lv_obj_set_style_border_width(b, 2, 0);
+  lv_obj_set_style_radius(b, 0, 0);
+  lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t *l = label(b, t, &lv_font_montserrat_16, CYD32_SONAR_G4);
+  lv_obj_center(l);
+  if (lbl) *lbl = l;
+  if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
+  return b;
 }
 void allocCreature() {
   if (pool) return;
@@ -1312,7 +1319,7 @@ void buildCreature() {
   curSpec = creature::spec();
   char title[40];
   snprintf(title, sizeof title, "CREATURE // %s", creature::name());
-  label(content, title, &lv_font_montserrat_16, COL_YEL);
+  label(content, title, &lv_font_montserrat_16, COL_WHITE);
   lv_obj_align(lv_obj_get_child(content, -1), LV_ALIGN_TOP_MID, 0, kTitleY);
   // The sprite stands on a pivot at (CX, kCreaPY): stage 4 (288 px) fits
   // above it, the info lines below, PET / FEED on both sides.
@@ -1333,14 +1340,18 @@ void buildCreature() {
     startIdle();
   }
   compose();
-  creaInfo = label(content, "", &lv_font_montserrat_16, COL_TEXT);
+  creaInfo = label(content, "", &lv_font_montserrat_16, COL_WHITE);
   lv_obj_set_width(creaInfo, 300);
   lv_obj_set_style_text_align(creaInfo, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(creaInfo, LV_ALIGN_TOP_MID, 0, kCreaPY + 6);
-  // Left / right of the creature's feet, clear of the curved tab band and of
-  // the A / B captions at 310 / 050.
-  button(content, "PET", 14, 236, 76, 48, onPet, nullptr, COL_CYAN);
-  button(content, "FEED", CYD32_SCREEN_W - 14 - 76, 236, 76, 48, onFeed, nullptr, COL_CYAN);
+  lv_obj_align(creaInfo, LV_ALIGN_TOP_MID, 0, kCreaInfoY);
+  // 84x52, 12 px in from each side. Focus starts on PET.
+  creaFocus = 0;
+  petBtn = creaBtn("PET", kCreaBtnX, onPet, &petLbl);
+  feedBtn = creaBtn("FEED", CYD32_SCREEN_W - kCreaBtnX - kCreaBtnW, onFeed, &feedLbl);
+  okTag = label(content, "B OK", &lv_font_unscii_16, CYD32_SONAR_G4);
+  lv_obj_set_width(okTag, kCreaBtnW);
+  lv_obj_set_style_text_align(okTag, LV_TEXT_ALIGN_CENTER, 0);
+  paintCreaFocus();
   petUntil = 0;
   flash = box(content, 0, 0, CYD32_SCREEN_W, CYD32_SCREEN_H, COL_TEXT);
   lv_obj_add_flag(flash, LV_OBJ_FLAG_HIDDEN);
@@ -1809,7 +1820,7 @@ void goNext() {
       if (i >= 0) { trackedId = sonarEnt[i].id; hasTracked = true; refreshSonar(); }
       break;
     }
-    case ui::CREATURE: ui::show(ui::MENU); break;
+    case ui::CREATURE: creaFocus = creaFocus ? 0 : 1; paintCreaFocus(); break;
     case ui::MENU: menuSel = (menuSel + 1) % uic::kMenuN; if (menuObj) lv_obj_invalidate(menuObj); break;
     case ui::DETAILS: detailsNext(); break;
     case ui::COUNTERS:  // lists: next row, then the next page after the last row
@@ -1832,7 +1843,7 @@ void doSelect() {
       if (dashPage == 0) ui::show(ui::ABOUT);
       else openRow(rowSel);
       break;
-    case ui::CREATURE: petCreature(); break;
+    case ui::CREATURE: confirmCrea(); break;
     case ui::UPDATE_CONFIRM: updateReq = true; break;
     case ui::UNSIGNED_CONFIRM: unsignedDecision = 0; break;  // default Cancel; arming is touch only
     case ui::EVOLUTION: ui::show(ui::CREATURE); break;
@@ -1851,6 +1862,7 @@ void clearContent() {
   detBody = aboutWifi = nullptr;
   otaQr = otaInfo = otaMsg = otaPct = otaConfirm = nullptr;
   wdTimerLbl = wdRecLbl = creaImg = creaInfo = flash = menuObj = nullptr;
+  petBtn = feedBtn = petLbl = feedLbl = okTag = nullptr;
   if (sonarTimer) { lv_timer_delete(sonarTimer); sonarTimer = nullptr; }
   pageTitle = rowBox = emptyLbl = cntBadge = cntSub = nullptr;
   memset(rowLbl, 0, sizeof rowLbl);

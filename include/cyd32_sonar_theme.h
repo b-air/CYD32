@@ -90,14 +90,14 @@ static const uint8_t cyd_boot_ring_r[4] = { 25, 50, 75, 100 };   /* G1 rings, ri
 #define SW_CX                         233
 #define SW_CY                         233
 #define SW_SAFE_R                     229    /* full panel: no ink beyond r = 227 (r = 233 is the glass edge) */
-static const uint8_t sw_sonar_ring_r[4] = { 46, 92, 138, 184 };  /* last = rim (G3, 1-2 px) */
+static const uint8_t sw_sonar_ring_r[4] = { 49, 98, 147, 196 };  /* last = rim (G3, 2 px); 29 Nov 2026 circle, was 46/92/138/184 */
 static const uint8_t sw_boot_ring_r[4]  = { 48, 97, 145, 194 };  /* G1 rings, rim + progress arc */
 #define SW_TICK_LEN_5                 4
 #define SW_TICK_LEN_10                7
 #define SW_TICK_LEN_30                10
 #define SW_LABEL_R                    207    /* unscii_16; pulled inward until far corner <= 226 */
 #define SW_BOOT_LABEL_R               214
-#define SW_CROSS_R                    138    /* crosshair stops at ring 3 */
+#define SW_CROSS_R                    147    /* crosshair stops at ring 3 */
 #define SW_ECHO_R                     5      /* core; halo = 9 */
 #define SW_TARGET_BOX                 28
 /* Curved 4-tab band = the STANDARD StopWatch nav on every screen except boot, the running
@@ -119,7 +119,7 @@ static const uint8_t sw_boot_ring_r[4]  = { 48, 97, 145, 194 };  /* G1 rings, ri
 #define SW_RIM_R                      226    /* green bezel ring (G2) + 10/30 deg ticks, gap behind the tab band */
 /* Wardriving (signal-only): radius from RSSI, angle = stable hash of the address (NOT a direction) */
 static const int8_t sw_ward_ring_dbm[4] = { -40, -55, -70, -85 };
-#define SW_WARD_RSSI_R(dbm)           ((((-(dbm)) - 25) * 184) / 60)   /* clamp to [8, 178] */
+#define SW_WARD_RSSI_R(dbm)           ((((-(dbm)) - 25) * 196) / 60)   /* same rim as sw_sonar_ring_r[3]; clamp to [8, 190] */
 
 /* ---------- title / logo assets (I4, palette index 0 transparent) ---------- */
 #if defined(LV_LVGL_H_INCLUDE_SIMPLE) || defined(LVGL_H)

@@ -69,17 +69,20 @@ the followed device gets closer:
 
 | Key | Action |
 |---|---|
-| A short | next item on the screen (next contact clockwise on SONAR, next sector on MENU, next row on lists then the next dashboard page, next device on DETAIL); on CREATURE, MENU |
-| B short | select / open detail (SONAR: DEVICE DETAIL of the selected contact; MENU: open; lists: detail; DETAIL: TRACK; CREATURE: PET; COUNTERS page: ABOUT) |
+| A short | next item on the screen (next contact clockwise on SONAR, next sector on MENU, next row on lists then the next dashboard page, next device on DETAIL); on CREATURE, toggle the focus between PET and FEED |
+| B short | select / open detail (SONAR: DEVICE DETAIL of the selected contact; MENU: open; lists: detail; DETAIL: TRACK; CREATURE: run the focused PET or FEED; COUNTERS page: ABOUT) |
 | A long (0.5 s) | SONAR: previous mode. Elsewhere: back (one step of the back stack, then SONAR) |
 | B long (0.5 s) | SONAR: next mode. Elsewhere: SONAR home, back stack cleared |
 | A + B held | MENU (unchanged) |
 
-The captions stay at 310 deg (A, "NEXT") and 050 deg (B, "SELECT"). Touch works
-everywhere. A short press on SONAR pins the next contact (like TRACK on
-DETAIL). On the unsigned-update prompt, B and both long presses mean Cancel and
-A short does nothing; arming stays touch-only. During boot the keys are ignored
-(the 3 s KEYA unsigned-mode gesture belongs to the splash).
+The captions stay at 310 deg (A) and 050 deg (B): "NEXT" and "SELECT", except on
+CREATURE where they read "PET/FEED" and "OK". On CREATURE the focused button is
+a G4 fill with "B OK" above it. Short A moves that focus and short B confirms
+it. Long presses are unchanged. Touch on a PET or FEED button still runs that
+action. Touch works everywhere. A short press on SONAR pins the next contact
+(like TRACK on DETAIL). On the unsigned-update prompt, B and both long presses
+mean Cancel and A short does nothing; arming stays touch-only. During boot the
+keys are ignored (the 3 s KEYA unsigned-mode gesture belongs to the splash).
 
 ## Dashboard (DASH)
 
