@@ -13,6 +13,7 @@
 #include "detections.h"
 #include "prox_beep.h"
 #include "recent_window.h"
+#include "cyd32_sonar_theme.h"
 #include "rssi_track.h"
 #include "signatures.h"
 
@@ -54,7 +55,17 @@ static void testRssi() {
   int16_t s = rssi::emaStep(0, true, -80);
   for (int i = 0; i < 40; i++) s = rssi::emaStep(s, false, -60);
   CHECK(rssi::fromQ4(s) == -60);
-  // Ring mapping: -50 / -65 / -80 / -95 dBm on the 184 px StopWatch scope.
+  // StopWatch sonar rim 196: -50 / -65 / -80 / -95 dBm are rings 49 / 98 / 147 / the rim.
+  CHECK(sw_sonar_ring_r[0] == 49 && sw_sonar_ring_r[1] == 98 && sw_sonar_ring_r[2] == 147 && sw_sonar_ring_r[3] == 196);
+  CHECK(SW_CROSS_R == sw_sonar_ring_r[2]);
+  CHECK(SW_LABEL_R == 207 && SW_SAFE_R - 3 == 226);
+  CHECK(rssi::radius(-50, sw_sonar_ring_r[3], 0, 999) == sw_sonar_ring_r[0]);
+  CHECK(rssi::radius(-65, sw_sonar_ring_r[3], 0, 999) == sw_sonar_ring_r[1]);
+  CHECK(rssi::radius(-80, sw_sonar_ring_r[3], 0, 999) == sw_sonar_ring_r[2]);
+  CHECK(rssi::radius(-95, sw_sonar_ring_r[3], 0, 999) == sw_sonar_ring_r[3]);
+  CHECK(rssi::radius(-42, 196, 0, 999) == 22);  // VERY CLOSE: rim * 7 / 60
+  CHECK(SW_WARD_RSSI_R(-40) == 49 && SW_WARD_RSSI_R(-55) == 98 && SW_WARD_RSSI_R(-70) == 147 && SW_WARD_RSSI_R(-85) == 196);
+  // The same linear map on the previous 184 px rim, and a clamp.
   CHECK(rssi::radius(-50, 184, 0, 999) == 46);
   CHECK(rssi::radius(-65, 184, 0, 999) == 92);
   CHECK(rssi::radius(-80, 184, 0, 999) == 138);
