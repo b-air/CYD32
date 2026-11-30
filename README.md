@@ -78,7 +78,8 @@ reference renders and older host renders are archived in
 - BLE: **passive** scan (no scan requests). The NimBLE central/peripheral/broadcaster
   roles are compiled out, so no GATT connection is possible.
 - Never transmits on its own: no `esp_wifi_80211_tx`, no deauth, no spam, no jamming.
-  The only radio emission is the temporary update hotspot you start yourself.
+  The only radio emission is the Wi-Fi client connection of a LAN update
+  session you open yourself on the device (see *Updating over the local network*).
 - MAC addresses are replaced by `SHA-256(random per-boot salt || MAC)`. The salt
   lives in RAM only, so IDs cannot be linked across reboots.
 - **Nothing is stored by default**: no flash or SD logging. On CYD, wardriving
@@ -103,7 +104,7 @@ reference renders and older host renders are archived in
 | Passive Wi-Fi mgmt + BLE scan, hashed IDs | done |
 | Creature (4 lineages; hatches at 1 device, sizes 2/3/4 at 30/60/120 devices in the last 3 min, shrinks again; Cthulhu at 1/3/6/10/15 drones) | done |
 | About screen (licence, version, commit, source) | done |
-| Signed OTA from an iPhone, A/B slots, rollback | done |
+| Unsigned LAN-only OTA (physical gesture, session token, SHA-256), A/B slots, rollback | done (hardware untested) |
 | Trackers / Meta / Flock badges, dashboard (counters; WIFI / BLE / RID / TAGGED / LOG views) | done (hardware untested) |
 | Remote ID field decoding (position, operator) | phase 3 |
 | Wardriving on StopWatch (RAM-only, salted IDs, cap 1024) | done (no GPS / no export; hardware untested) |
@@ -137,9 +138,8 @@ pio run -e m5stack-stopwatch        # .pio/build/m5stack-stopwatch/firmware.bin
 ```
 
 Versions are pinned in `platformio.ini`. Build-time options (environment
-variables): `CYD32_OTA_PUBKEY`, `CYD32_OTA_PUBKEY2` (paths to P-256 public keys,
-default `keys/ota_pub_0.pem` and `keys/ota_pub_1.pem`), `CYD32_SOURCE_URL`,
-`CYD32_OFFICIAL=1` (upstream releases only).
+variables): `CYD32_VERSION`, `CYD32_COMMIT`, `CYD32_SOURCE_URL`. No key is
+read or embedded at build time.
 
 ## First flash (USB, from a computer)
 
@@ -163,63 +163,110 @@ flashers need Web Serial (Chrome or Edge on a computer); iOS has no Web Serial.
 USB flashing always remains possible: CYD32 burns **no eFuse**, and uses no
 Secure Boot and no flash encryption.
 
-## Updating from an iPhone (OTA)
+## Updating over the local network (OTA)
 
-1. MENU > OTA > *Start update mode*. Scanning stops; a WPA2 hotspot with a
-   random password starts for 10 minutes and its `WIFI:` QR code is shown.
-2. Scan the QR code with the iPhone camera to join the hotspot.
-3. Open `http://192.168.4.1` in Safari and upload the **signed** `.bin` from Files.
-4. The device streams the file to the inactive slot, verifies the ECDSA P-256
-   signature appended to it, and only then switches the boot slot. On any
-   failure the update is aborted and the slot is erased.
-5. After reboot the new firmware must pass a self-test, otherwise the
-   bootloader rolls back to the previous slot.
+> **Unsigned, LAN-only, for my own devices.** The device does not check who
+> built an image. Anyone who can touch the device, open a session and read the
+> token on its screen can install any firmware on it while the session is
+> open. Use it only on your own devices and on a network you trust.
 
-The portal shows licence, version, commit and source URL; it never exposes scan data.
-It only answers requests whose `Host` is `192.168.4.1`, and uploads must carry a
-random per-session token embedded in the page (CSRF protection). Uploads larger
-than the OTA slot are rejected. A file built for the other board (the image
-embeds `CYD32-TARGET:<env>`) is rejected before the boot slot is switched,
-with a message on the device and on the portal. If the uploaded firmware is
-older than the running one (or carries no version marker), it is not activated
-until you confirm the DOWNGRADE on the touchscreen.
+**Install this version over USB** (see *First flash* above), not with the OTA
+of an earlier build. Once it runs, later updates can use the LAN session below.
 
-### Firmware status: Official / Fork / Unsigned
+### 1. Set the Wi-Fi network (once, over USB)
 
-- **Official**: upstream release build whose key fingerprint matches the
-  upstream key in `keys/ota_pub_0.pem`.
-- **Fork**: built by anyone else with their own key (`scripts/gen-key.sh`).
-  Forks set `CYD32_OTA_PUBKEY` to their own public key.
-- **Unsigned**: installed through the one-shot unsigned mode. To arm it, hold
-  the board button for 3 s **during the boot splash** (BOOT / GPIO0 on CYD,
-  not before reset, which enters the USB bootloader; KEYA / GPIO2 on
-  StopWatch), then confirm on the touchscreen. It accepts one unsigned update
-  during that boot only and shows a persistent red banner.
+OTA joins an existing Wi-Fi network as a client; the device never creates an
+access point. Connect the board over USB, open the serial console (115200 baud
+on CYD; USB CDC on the StopWatch, e.g. `pio device monitor`) and send:
 
-The About screen shows the status and the fingerprint of the verifying key
-(first 16 hex digits of SHA-256 of the raw public key). Two key slots allow key rotation.
+```
+ota-wifi ssid <network name>
+ota-wifi pass <WPA2 passphrase>
+```
+
+The network is stored in the device's NVS (never in the firmware image or
+this repository). `ota-wifi show` prints the SSID (never the passphrase);
+`ota-wifi clear` erases both. The scanner never uses this network: outside an
+update session the radio stays receive-only.
+
+### 2. Open a session on the device (physical gesture)
+
+OTA is **off at every boot**. MENU > OTA, then **press and hold the red
+"Hold 3 s to open" button for 3 seconds** (touchscreen on both boards; the
+label counts down, releasing early does nothing). Then:
+
+- scanning stops, the device joins the network and a red **OTA OPEN -
+  UNSIGNED** banner stays on screen for the whole session;
+- the screen shows a random **10-character token** (new for every session,
+  hardware RNG, letters and digits without look-alikes), the device's URL
+  `http://<ip>/update`, the time left and the wrong-token count.
+
+The session closes after **5 minutes**, after a successful update, on
+**Close** (touch; KEYA long press on the StopWatch), or after **5 wrong
+tokens**. Closing wipes the token and reboots the device into the normal
+receive-only mode.
+
+### 3. Upload from a computer on the same network
+
+```bash
+BIN=.pio/build/cyd/firmware.bin        # or .pio/build/m5stack-stopwatch/firmware.bin
+IP=192.168.1.50                        # shown on the device
+TOKEN=ABCDEFGHJK                       # shown on the device
+SHA=$(sha256sum "$BIN" | cut -d' ' -f1)   # macOS: shasum -a 256 "$BIN" | cut -d' ' -f1
+curl -sS -H "X-CYD32-Token: $TOKEN" -H "X-CYD32-SHA256: $SHA" \
+     -F "fw=@$BIN;type=application/octet-stream" "http://$IP/update"
+```
+
+Use the application image (`firmware.bin`), not the bootloader, partition
+table or `boot_app0` files. The reply is `installed, rebooting` (HTTP 200),
+a downgrade prompt (HTTP 202, confirm on the touchscreen) or the reason for
+the rejection.
+
+### What the device checks
+
+- **LAN only**: it answers only requests from a private address (RFC 1918
+  or link-local) on its own subnet, with `Host` equal to its IP address. No
+  access point, no cloud endpoint, no download, no automatic update.
+- **Token**: compared in constant time; 5 wrong tokens close the session.
+- **SHA-256** of the received bytes must match `X-CYD32-SHA256`.
+- **Size**: files larger than the inactive OTA slot (or smaller than 64 KB)
+  are rejected.
+- **ESP-IDF validation** (`esp_ota_end`: image header, segments, checksum and
+  appended hash), the **board marker** (`CYD32-TARGET:<env>`; a file for the
+  other board is rejected) and the **version**: an older (or unversioned)
+  image is installed only after you confirm the DOWNGRADE on the touchscreen.
+- Only then the boot slot is switched. On any failure the transfer is aborted
+  and the written part of the slot is erased.
+- **Rollback**: after the reboot the new firmware stays "pending verify" until
+  its self-test passes (display, heap, scanner, about 8 s after boot); if it
+  fails or hangs before its first frame, the bootloader returns to the
+  previous slot.
+
+The page at `http://<ip>/` only shows licence, version, commit, target and
+source URL; scan data is never reachable over the network.
 
 ## Known TODOs
 
 - Hardware test of `v0.2.0-test6` on both boards (see the checklist in the
   release notes): StopWatch Wi-Fi start-up fix, sonar modes, dashboard views,
   proximity beep (CYD: small speaker on SPEAK), creature PET / FEED, heap use.
-- Still to confirm on hardware: OTA end to end with rollback (needs a signed
-  release), StopWatch battery reading, RAM-only wardriving, RF silence outside
+- Still to confirm on hardware: LAN OTA end to end with rollback, StopWatch
+  battery reading, RAM-only wardriving, RF silence outside
   update mode (monitor-mode capture).
-- Migrate `src/ota_sig.cpp` and `src/privacy.cpp` to the mbedTLS 3 API (the
-  `*_ret` SHA-256 functions and direct `grp`/`Q` access go away) before moving to
-  arduino-esp32 3.x / ESP-IDF 5.
+- Migrate `src/ota_portal.cpp` and `src/privacy.cpp` to the mbedTLS 3 API (the
+  `*_ret` SHA-256 functions go away) before moving to arduino-esp32 3.x /
+  ESP-IDF 5.
 
-## Signing and releases
+## Releases
 
-Signing happens **locally** on the maintainer's machine; no private key is
-ever stored in GitHub. See [docs/RELEASING.md](docs/RELEASING.md).
+See [docs/RELEASING.md](docs/RELEASING.md). OTA images are no longer signed:
+the firmware does not check any signature, so the signing steps described
+there are not needed to install a build.
 
 ## Installation Information (AGPL-3.0 section 6)
 
-The application signature only controls OTA updates; anyone can always
-reflash a modified firmware over USB. If Secure Boot is ever enabled on a
+OTA updates are unsigned (see above), and anyone can always reflash a
+modified firmware over USB. If Secure Boot is ever enabled on a
 device given to someone else, the means to install modified firmware on it
 (keys or procedure) must be provided with it.
 

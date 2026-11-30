@@ -7,129 +7,141 @@
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include <esp_random.h>
+#include <mbedtls/sha256.h>
 #include <string.h>
 #include "cyd32_build_gen.h"
-#include "fw_status.h"
 #include "fw_version.h"
-#include "ota_sig.h"
+#include "ota_wifi.h"
 
 namespace {
+constexpr uint32_t kMinImage = 64 * 1024;       // smaller files cannot be a CYD32 build
+constexpr uint32_t kMultipartSlack = 4096;      // multipart framing around the file
+constexpr uint32_t kConfirmMs = 120000;         // downgrade prompt
+const char *kHdrToken = "X-CYD32-Token";
+const char *kHdrSha = "X-CYD32-SHA256";
+
 ota_portal::State st;
 WebServer *server = nullptr;
-uint32_t startedAt = 0, finishedAt = 0;
+uint32_t startedAt = 0, finishedAt = 0, confirmStart = 0;
 esp_ota_handle_t handle = 0;
 const esp_partition_t *target = nullptr;
 bool otaOpen = false, failed = false;
-ota_sig::Verifier verifier;
-uint8_t hold[ota_sig::kTrailer];
-char token[33];               // per-session CSRF token (16 random bytes, hex)
-bool pendingUnsigned = false; // state kept while a downgrade awaits confirmation
-int pendingSlot = -1;
-size_t holdLen = 0;
+mbedtls_sha256_context sha;
+bool shaOpen = false;
+uint8_t expectedSha[32];
+const char *closeWhy = nullptr;  // set by request handlers, applied by loop()
 
-void randomString(char *out, size_t n) {
-  static const char cs[] = "abcdefghjkmnpqrstuvwxyz23456789";  // no ambiguous chars
-  for (size_t i = 0; i < n; i++) out[i] = cs[esp_random() % (sizeof cs - 1)];
-  out[n] = 0;
+// Result of the current POST /update, reset after each reply.
+bool reqStarted = false;        // first file part seen (later parts are ignored)
+bool uploadAuthorized = false;  // this request passed every gate and owns the OTA slot
+int reqCode = 400;
+const char *reqMsg = "expected one multipart file field";
+
+void wipe(void *p, size_t n) {
+  volatile uint8_t *v = static_cast<volatile uint8_t *>(p);
+  while (n--) *v++ = 0;
 }
 void setMsg(const char *m) { strncpy(st.msg, m, sizeof st.msg - 1); st.msg[sizeof st.msg - 1] = 0; }
 
-void eraseTarget() {
+// Token alphabet without look-alike characters (no 0/O, 1/I/L).
+constexpr char kAlphabet[] = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+static_assert(sizeof kAlphabet - 1 == 31, "token alphabet");
+void newToken() {
+  // esp_random() is the hardware RNG; the radio is on here, so it is a true
+  // random source. Rejection sampling keeps every character uniform.
+  for (uint8_t i = 0; i < ota_portal::kTokenLen;) {
+    const uint8_t r = (uint8_t)(esp_random() & 0x1F);
+    if (r < sizeof kAlphabet - 1) st.token[i++] = kAlphabet[r];
+  }
+  st.token[ota_portal::kTokenLen] = 0;
+}
+// Constant time with respect to the token contents; the length is public.
+bool tokenOk(const String &got) {
+  const size_t n = ota_portal::kTokenLen, gl = got.length();
+  uint8_t d = (gl == n && st.token[0]) ? 0 : 1;
+  for (size_t i = 0; i < n; i++) d |= (uint8_t)(i < gl ? got[i] : 0) ^ (uint8_t)st.token[i];
+  return d == 0;
+}
+bool ctEqual32(const uint8_t *a, const uint8_t *b) {
+  uint8_t d = 0;
+  for (int i = 0; i < 32; i++) d |= a[i] ^ b[i];
+  return d == 0;
+}
+int hexVal(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+bool parseSha(const String &s, uint8_t out[32]) {
+  if (s.length() != 64) return false;
+  for (int i = 0; i < 32; i++) {
+    const int h = hexVal(s[2 * i]), l = hexVal(s[2 * i + 1]);
+    if (h < 0 || l < 0) return false;
+    out[i] = (uint8_t)(h << 4 | l);
+  }
+  return true;
+}
+
+// LAN only (defence in depth on top of joining a private network): the peer
+// must be RFC 1918 or link-local AND on the device's own subnet.
+bool privateAddr(const IPAddress &a) {
+  return a[0] == 10 || (a[0] == 172 && (a[1] & 0xF0) == 16) || (a[0] == 192 && a[1] == 168) ||
+         (a[0] == 169 && a[1] == 254);
+}
+bool lanPeer() {
+  const IPAddress peer = server->client().remoteIP(), me = WiFi.localIP(), mask = WiFi.subnetMask();
+  if (!privateAddr(peer) || !privateAddr(me)) return false;
+  for (int i = 0; i < 4; i++)
+    if ((peer[i] & mask[i]) != (me[i] & mask[i])) return false;
+  return true;
+}
+// DNS-rebinding defence: only the literal device address is accepted as Host.
+bool hostOk() {
+  const String h = server->hostHeader();
+  return st.ip[0] && (h == st.ip || h == String(st.ip) + ":80");
+}
+bool gate() { return lanPeer() && hostOk(); }
+void reply(int code, const String &body) {
+  server->sendHeader("Cache-Control", "no-store");
+  server->sendHeader("X-Content-Type-Options", "nosniff");
+  server->send(code, "text/plain; charset=utf-8", body + "\n");
+}
+
+void closeShaCtx() {
+  if (shaOpen) { mbedtls_sha256_free(&sha); shaOpen = false; }
+}
+void eraseWritten() {
   if (otaOpen) { esp_ota_abort(handle); otaOpen = false; }
-  if (target) esp_partition_erase_range(target, 0, target->size);
+  if (!target) return;
+  const uint32_t sec = 4096;
+  uint32_t n = (st.received + sec - 1) / sec * sec;
+  if (n > target->size) n = target->size;
+  if (n) esp_partition_erase_range(target, 0, n);  // never leave a partial image behind
 }
 void fail(const char *why) {
   if (failed) return;
   failed = true;
   setMsg(why);
-  eraseTarget();
+  closeShaCtx();
+  eraseWritten();
   st.phase = ota_portal::FAILED;
   finishedAt = millis();
 }
-bool emit(const uint8_t *d, size_t n) {
-  if (!n) return true;
-  verifier.update(d, n);
-  if (esp_ota_write(handle, d, n) != ESP_OK) { fail("flash write error"); return false; }
-  return true;
+void closeSession(const char *why) {
+  wipe(st.token, sizeof st.token);
+  closeShaCtx();
+  if (otaOpen) { esp_ota_abort(handle); otaOpen = false; }
+  if (server) server->stop();
+  WiFi.disconnect(true);  // leave the network and switch the station off
+  st.phase = ota_portal::CLOSED;
+  setMsg(why);
+  finishedAt = millis();
 }
-// Streams bytes to flash while holding back the last 96 bytes (possible trailer).
-void feed(const uint8_t *d, size_t n) {
-  if (failed) return;
-  st.received += n;
-  const size_t total = holdLen + n;
-  if (total <= ota_sig::kTrailer) { memcpy(hold + holdLen, d, n); holdLen = total; return; }
-  size_t out = total - ota_sig::kTrailer;
-  const size_t fromHold = out < holdLen ? out : holdLen;
-  if (!emit(hold, fromHold)) return;
-  out -= fromHold;
-  if (!emit(d, out)) return;
-  // new hold = remaining old hold bytes + remaining new bytes (exactly 96)
-  uint8_t tmp[ota_sig::kTrailer];
-  const size_t keepOld = holdLen - fromHold;
-  memcpy(tmp, hold + fromHold, keepOld);
-  memcpy(tmp + keepOld, d + out, n - out);
-  memcpy(hold, tmp, ota_sig::kTrailer);
-  holdLen = ota_sig::kTrailer;
-}
-
-const char *kPage1 =
-    "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
-    "<title>CYD32 update</title><style>body{font-family:-apple-system,sans-serif;background:#081020;color:#f8fcf8;"
-    "max-width:34em;margin:auto;padding:1em}h1{color:#f8a000}td{padding:2px 8px}.w{color:#f82040;font-weight:bold}"
-    "input,button{font-size:1.1em;margin:.5em 0}a{color:#00f8f8}</style><h1>CYD32 &mdash; firmware update</h1><table>";
-
-String esc(const char *s) {
-  String o; for (; *s; s++) { if (*s == '<') o += "&lt;"; else if (*s == '>') o += "&gt;"; else if (*s == '&') o += "&amp;"; else if (*s == '"') o += "&quot;"; else o += *s; }
-  return o;
-}
-bool ctEqual(const String &a, const char *b) {  // constant-time for equal lengths
-  const size_t n = strlen(b);
-  if (a.length() != n) return false;
-  uint8_t d = 0;
-  for (size_t i = 0; i < n; i++) d |= (uint8_t)a[i] ^ (uint8_t)b[i];
-  return d == 0;
-}
-bool hostOk() {  // DNS-rebinding defence: only the literal AP address is accepted
-  const String h = server->hostHeader();
-  return h == "192.168.4.1" || h == "192.168.4.1:80";
-}
-void handleRoot() {
-  if (!hostOk()) { server->send(421, "text/plain", "bad host"); return; }
-  String h = kPage1;
-  h += "<tr><td>Licence</td><td>" CYD32_LICENSE "</td></tr>";
-  h += "<tr><td>Version</td><td>" + esc(CYD32_VERSION) + "</td></tr>";
-  h += "<tr><td>Commit</td><td>" + esc(CYD32_COMMIT) + "</td></tr>";
-  h += "<tr><td>Source</td><td><a href='" + esc(CYD32_SOURCE_URL) + "'>" + esc(CYD32_SOURCE_URL) + "</a></td></tr>";
-  // Reference running_target so --gc-sections keeps CYD32-TARGET:<env> in the image.
-  h += "<tr><td>Target</td><td>" + esc(fw_version::running_target + sizeof(fw_version::kTargetPrefix) - 1) + "</td></tr>";
-  h += "<tr><td>Status</td><td>" + String(fw_status::kindStr()) + "</td></tr>";
-  h += "<tr><td>Keys</td><td>" CYD32_KEY0_FPR " / " CYD32_KEY1_FPR "</td></tr></table>";
-  if (st.phase == ota_portal::AWAIT_CONFIRM) h += "<p class=w>DOWNGRADE: confirm or cancel on the device screen.</p>";
-  if (st.unsignedArmed) h += "<p class=w>UNSIGNED MODE ARMED: one single unsigned update will be accepted.</p>";
-  h += "<form method=POST action='/update?t=" + String(token) + "' enctype=multipart/form-data><p>Signed firmware file (.bin):</p>"
-       "<input type=file name=fw accept='.bin,application/octet-stream' required><br><button>Upload and install</button></form>"
-       "<p>The firmware is verified (ECDSA P-256 signature) before it is activated. Source code: AGPL-3.0, see the link above.</p></html>";
-  server->sendHeader("Cache-Control", "no-store");
-  server->sendHeader("X-Content-Type-Options", "nosniff");
-  server->sendHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'");
-  server->send(200, "text/html; charset=utf-8", h);
-}
-
-uint32_t confirmStart = 0;
-// True only for the upload whose START passed the Host/token checks while WAITING.
-// Unauthorized uploads are ignored silently so they cannot fail() a pending image.
-bool uploadAuthorized = false;
-// Authorization result of the current request, read by handleUploadDone.
-bool lastUploadAuthorized = false;
 // Shared read window for marker scans (not used concurrently).
 uint8_t scanBuf[1024 + 64];
-// Bytes actually written to the OTA slot. For a signed image the last 96
-// received bytes are the trailer and were never emitted to flash.
-size_t writtenLen() {
-  size_t len = st.received < target->size ? st.received : target->size;
-  if (!pendingUnsigned && len >= ota_sig::kTrailer) len -= ota_sig::kTrailer;
-  return len;
-}
+// Bytes written to the OTA slot (the whole received image).
+size_t writtenLen() { return st.received < target->size ? st.received : target->size; }
 // Searches the freshly written slot for the fw_version marker.
 bool findMarker(fw_version::Marker &out) {
   const size_t ml = sizeof(fw_version::Marker);
@@ -142,7 +154,7 @@ bool findMarker(fw_version::Marker &out) {
   }
   return false;
 }
-// The target marker is part of the signed image (CYD32-TARGET:<env>).
+// The target marker is part of the image (CYD32-TARGET:<env>).
 bool findTarget(char *out, size_t cap) {
   if (!target || !out || cap < 2) return false;
   const char *pfx = fw_version::kTargetPrefix;
@@ -175,64 +187,67 @@ bool findTarget(char *out, size_t cap) {
   return false;
 }
 void activate() {
-  // Signature verified (or unsigned mode explicitly armed), version accepted: only now switch the boot slot.
-  fw_status::recordNextBoot(target, pendingUnsigned, pendingSlot);
-  if (esp_ota_set_boot_partition(target) != ESP_OK) { fail("set_boot_partition failed"); return; }
+  // SHA-256 matched, ESP-IDF validated the image, board and version accepted:
+  // only now switch the boot slot (esp_ota_set_boot_partition verifies it again).
+  if (esp_ota_set_boot_partition(target) != ESP_OK) { failed = false; fail("set_boot_partition failed"); return; }
+  wipe(st.token, sizeof st.token);  // the session ends with this update
   st.phase = ota_portal::SUCCESS;
-  setMsg(pendingUnsigned ? "installed (UNSIGNED), rebooting" : "signature OK, rebooting");
+  setMsg("installed, rebooting");
   finishedAt = millis();
 }
+void reject(int code, const char *msg) { reqCode = code; reqMsg = msg; }
 void handleUploadChunk() {
   HTTPUpload &up = server->upload();
   if (up.status == UPLOAD_FILE_START) {
+    if (reqStarted) { uploadAuthorized = false; return; }  // one file per request
+    reqStarted = true;
     uploadAuthorized = false;
-    lastUploadAuthorized = false;
-    if (st.phase != ota_portal::WAITING) return;
-    failed = false; holdLen = 0; st.received = 0; target = nullptr;
-    if (!hostOk()) { fail("rejected: bad Host header"); return; }
-    if (!ctEqual(server->arg("t"), token)) { fail("rejected: bad session token"); return; }
-    uploadAuthorized = true;
-    lastUploadAuthorized = true;
-    st.expected = server->clientContentLength();
+    if (!gate()) { reject(403, "forbidden"); return; }
+    if (st.phase != ota_portal::WAITING) { reject(503, "busy"); return; }
+    if (!tokenOk(server->header(kHdrToken))) {
+      st.badTokens++;
+      snprintf(st.msg, sizeof st.msg, "wrong token (%u/%u)", (unsigned)st.badTokens, (unsigned)ota_portal::kMaxBadTokens);
+      reject(403, "wrong token");
+      if (st.badTokens >= ota_portal::kMaxBadTokens) closeWhy = "too many wrong tokens";
+      return;
+    }
+    if (!parseSha(server->header(kHdrSha), expectedSha)) { reject(400, "missing or invalid " "X-CYD32-SHA256 (64 hex digits)"); return; }
     target = esp_ota_get_next_update_partition(nullptr);
-    if (!target) { fail("no OTA partition"); return; }
-    // multipart overhead allowance: 2 KB
-    if (st.expected > target->size + ota_sig::kTrailer + 2048) { target = nullptr; fail("file larger than the OTA slot"); return; }
-    if (esp_ota_begin(target, OTA_SIZE_UNKNOWN, &handle) != ESP_OK) { fail("esp_ota_begin failed"); return; }
+    if (!target) { reject(500, "no OTA partition"); return; }
+    st.expected = server->clientContentLength();
+    if (st.expected > target->size + kMultipartSlack) { target = nullptr; reject(413, "file larger than the OTA slot"); return; }
+    failed = false;
+    st.received = 0;
+    // Sequential writes: each flash sector is erased right before it is written.
+    if (esp_ota_begin(target, OTA_WITH_SEQUENTIAL_WRITES, &handle) != ESP_OK) { target = nullptr; reject(500, "esp_ota_begin failed"); return; }
     otaOpen = true;
-    verifier.begin();
+    mbedtls_sha256_init(&sha);
+    mbedtls_sha256_starts_ret(&sha, 0);
+    shaOpen = true;
+    uploadAuthorized = true;
     st.phase = ota_portal::RECEIVING;
     setMsg("receiving...");
   } else if (up.status == UPLOAD_FILE_WRITE) {
-    if (!uploadAuthorized) return;
+    if (!uploadAuthorized || failed) return;
     if (st.received == 0 && up.currentSize > 0 && up.buf[0] != 0xE9) { fail("not an ESP32 image"); return; }
-    if (failed) return;
-    if (st.received + up.currentSize > target->size + ota_sig::kTrailer) { fail("file larger than the OTA slot"); return; }
-    feed(up.buf, up.currentSize);
+    if (st.received + up.currentSize > target->size) { fail("file larger than the OTA slot"); return; }
+    mbedtls_sha256_update_ret(&sha, up.buf, up.currentSize);
+    if (esp_ota_write(handle, up.buf, up.currentSize) != ESP_OK) { fail("flash write error"); return; }
+    st.received += up.currentSize;
   } else if (up.status == UPLOAD_FILE_END) {
-    if (!uploadAuthorized) return;
-    uploadAuthorized = false;
-    if (failed) return;
+    if (!uploadAuthorized || failed) return;
     st.phase = ota_portal::VERIFYING;
-    if (holdLen < ota_sig::kTrailer) { fail("file too short"); return; }
-    int slot = -1;
-    bool unsignedImage = false;
-    if (!ota_sig::trailerPresent(hold) && st.unsignedArmed) {
-      // One-shot unsigned mode (physical gesture): the held bytes belong to the image.
-      if (!emit(hold, holdLen)) return;
-      unsignedImage = true;
-      st.unsignedArmed = false;  // consumed, whatever the outcome
-    } else {
-      const ota_sig::Result r = verifier.finish(hold, slot);
-      if (r != ota_sig::OK) { fail(ota_sig::resultStr(r)); return; }
-    }
-    // Image structure/checksum validation by ESP-IDF.
+    if (st.received < kMinImage) { fail("file too small"); return; }
+    // 1. SHA-256 of the received bytes against the uploader's value.
+    uint8_t got[32];
+    mbedtls_sha256_finish_ret(&sha, got);
+    closeShaCtx();
+    if (!ctEqual32(got, expectedSha)) { fail("SHA-256 mismatch"); return; }
+    // 2. Image structure, segment checksums and appended hash (esp_image_verify).
     const esp_err_t e = esp_ota_end(handle);
     otaOpen = false;
     if (e != ESP_OK) { fail("invalid image (esp_ota_end)"); return; }
-    pendingUnsigned = unsignedImage; pendingSlot = slot;
-    // Reject a binary built for another board before set_boot_partition.
-    // The marker is inside the signed payload (or the unsigned image itself).
+    // 3. Reject a binary built for another board.
     char imgTarget[33] = {0};
     if (!findTarget(imgTarget, sizeof imgTarget)) { fail("wrong board (no target marker)"); return; }
     if (strcmp(imgTarget, CYD32_TARGET) != 0) {
@@ -241,7 +256,7 @@ void handleUploadChunk() {
       fail(why);
       return;
     }
-    // Anti-downgrade: compare the version marker of the new image with ours.
+    // 4. Anti-downgrade: an older (or unversioned) image needs a confirmation on the device.
     esp_app_desc_t desc;
     if (esp_ota_get_partition_description(target, &desc) != ESP_OK) { fail("no app descriptor"); return; }
     fw_version::Marker nv;
@@ -256,23 +271,38 @@ void handleUploadChunk() {
     activate();
   } else if (up.status == UPLOAD_FILE_ABORTED) {
     if (!uploadAuthorized) return;
-    uploadAuthorized = false;
     fail("transfer aborted");
   }
 }
 void handleUploadDone() {
-  const bool authorized = lastUploadAuthorized;
-  lastUploadAuthorized = false;  // never carried over to a later request
-  if (!authorized) {
-    server->sendHeader("Cache-Control", "no-store");
-    server->send(403, "text/plain", "");
-    return;
+  if (uploadAuthorized) {
+    const bool ok = st.phase == ota_portal::SUCCESS, ask = st.phase == ota_portal::AWAIT_CONFIRM;
+    reply(ok ? 200 : ask ? 202 : 400, st.msg);
+  } else {
+    reply(reqCode, reqMsg);
   }
-  const bool ok = st.phase == ota_portal::SUCCESS || st.phase == ota_portal::AWAIT_CONFIRM;
-  server->sendHeader("Cache-Control", "no-store");
-  server->send(ok ? 200 : 400, "text/html; charset=utf-8",
-               String(kPage1) + "</table><h2>" + (ok ? "OK" : "Failed") + "</h2><p>" + esc(st.msg) +
-                   "</p><p><a href=/>back</a></p></html>");
+  reqStarted = uploadAuthorized = false;
+  reqCode = 400;
+  reqMsg = "expected one multipart file field";
+}
+void handleRoot() {
+  if (!gate()) { reply(403, "forbidden"); return; }
+  String t = "CYD32 LAN update session (unsigned, LAN only)\nVersion " CYD32_VERSION "\nCommit " CYD32_COMMIT
+             "\nTarget " CYD32_TARGET "\nLicence " CYD32_LICENSE "\nSource " CYD32_SOURCE_URL
+             "\nUpload: POST /update, multipart field \"fw\", headers X-CYD32-Token and X-CYD32-SHA256";
+  // Reference running_target so --gc-sections keeps CYD32-TARGET:<env> in the image.
+  t += "\nMarker ";
+  t += fw_version::running_target + sizeof(fw_version::kTargetPrefix) - 1;
+  reply(200, t);
+}
+void beginServer() {
+  server = new WebServer(80);
+  static const char *hdrs[] = {kHdrToken, kHdrSha};
+  server->collectHeaders(hdrs, 2);
+  server->on("/", HTTP_GET, handleRoot);
+  server->on("/update", HTTP_POST, handleUploadDone, handleUploadChunk);
+  server->onNotFound([] { reply(404, "not found"); });
+  server->begin();
 }
 }  // namespace
 
@@ -282,42 +312,53 @@ void confirmDowngrade(bool yes) {
   if (yes) activate();
   else { failed = false; fail("downgrade cancelled"); }
 }
-void start(bool armed) {
+void start() {
   memset(&st, 0, sizeof st);
-  st.unsignedArmed = armed;
-  char sfx[5]; randomString(sfx, 4);
-  snprintf(st.ssid, sizeof st.ssid, "CYD32-%s", sfx);
-  randomString(st.pass, 12);
-  uint8_t tb[16]; esp_fill_random(tb, sizeof tb);
-  for (int i = 0; i < 16; i++) snprintf(token + 2 * i, 3, "%02x", tb[i]);
-  snprintf(st.qr, sizeof st.qr, "WIFI:T:WPA;S:%s;P:%s;;", st.ssid, st.pass);
-  WiFi.mode(WIFI_AP);
-  WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1), IPAddress(255, 255, 255, 0));
-  WiFi.softAP(st.ssid, st.pass, 1, 0, 1);  // WPA2-PSK, one client
-  server = new WebServer(80);
-  server->on("/", HTTP_GET, handleRoot);
-  server->on("/update", HTTP_POST, handleUploadDone, handleUploadChunk);
-  server->onNotFound([] { server->send(404, "text/plain", "404"); });
-  server->begin();
+  closeWhy = nullptr;
   startedAt = millis();
-  st.phase = WAITING;
-  setMsg("waiting for file");
+  st.phase = CONNECTING;
+  char pass[ota_wifi::kPassMax + 1];
+  if (!ota_wifi::load(st.ssid, pass)) { wipe(pass, sizeof pass); closeSession("no Wi-Fi network set"); return; }
+  WiFi.persistent(false);   // nothing written to the Wi-Fi driver's NVS
+  WiFi.mode(WIFI_STA);      // station only: never an access point
+  WiFi.setSleep(false);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(st.ssid, pass);
+  wipe(pass, sizeof pass);
+  newToken();
+  setMsg("joining Wi-Fi...");
+}
+void cancel() {
+  if (st.phase == CONNECTING || st.phase == WAITING || st.phase == FAILED) closeWhy = "cancelled on the device";
 }
 void loop() {
-  if (!server) return;
-  server->handleClient();
+  if (st.phase == IDLE) return;
   const uint32_t now = millis();
-  const uint32_t el = now - startedAt;
-  st.remainingS = el >= kWindowMs ? 0 : (kWindowMs - el) / 1000;
-  if (st.phase == SUCCESS && now - finishedAt > 2500) ESP.restart();
-  if (st.phase == FAILED && now - finishedAt > 1000) { st.phase = WAITING; failed = false; }
-  if (st.phase == AWAIT_CONFIRM && now - confirmStart > 120000) { failed = false; fail("downgrade not confirmed"); }  // allow another try within the window
-  if (el >= kWindowMs && st.phase != RECEIVING && st.phase != VERIFYING && st.phase != AWAIT_CONFIRM) {
-    st.phase = TIMEOUT;
-    WiFi.softAPdisconnect(true);
-    delay(200);
-    ESP.restart();
+  if (st.phase == CLOSED || st.phase == SUCCESS) {
+    // Reboot into the normal receive-only mode (or into the new firmware).
+    if (now - finishedAt > (st.phase == SUCCESS ? 2500u : 1500u)) ESP.restart();
+    return;
   }
+  if (closeWhy) { closeSession(closeWhy); closeWhy = nullptr; return; }
+  const bool up = WiFi.status() == WL_CONNECTED;
+  if (st.phase == CONNECTING && up) {
+    strncpy(st.ip, WiFi.localIP().toString().c_str(), sizeof st.ip - 1);
+    if (!server) beginServer();
+    st.phase = WAITING;
+    setMsg("waiting for upload");
+  } else if (st.phase == WAITING && !up) {
+    st.ip[0] = 0;
+    st.phase = CONNECTING;
+    setMsg("joining Wi-Fi...");
+  }
+  if (server) server->handleClient();
+  const uint32_t el = now - startedAt;
+  st.remainingS = el >= kSessionMs ? 0 : (kSessionMs - el) / 1000;
+  if (st.phase == FAILED && now - finishedAt > 1000) { st.phase = up ? WAITING : CONNECTING; failed = false; target = nullptr; }
+  if (st.phase == AWAIT_CONFIRM && now - confirmStart > kConfirmMs) { failed = false; fail("downgrade not confirmed"); }
+  if (el >= kSessionMs && (st.phase == CONNECTING || st.phase == WAITING)) closeSession("session timed out");
+  // Hard cap (a pending downgrade prompt or a stalled transfer cannot keep it open).
+  else if (el >= kSessionMs + kConfirmMs + 10000) closeSession("session timed out");
 }
 const State &state() { return st; }
-}
+}  // namespace ota_portal
