@@ -2,9 +2,10 @@
 
 The Linux port lives in [`cardputerzero/README.md`](../cardputerzero/README.md):
 LVGL 9.2.2, an APPLaunch `.deb`, an unprivileged UI, and `cyd32-awus-helper`.
-The ESP32 install, signing and release steps are unchanged. Follow
-[INSTALL.md](INSTALL.md), [RELEASING.md](RELEASING.md) and
-[SIGNATURES.md](SIGNATURES.md) for the CYD and the StopWatch.
+The ESP32 install and release steps are unchanged. Follow
+[INSTALL.md](INSTALL.md) and [RELEASING.md](RELEASING.md) for the CYD and the
+StopWatch; the badge rules shared with the port are in
+[SIGNATURES.md](SIGNATURES.md).
 
 ## Install
 

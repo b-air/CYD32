@@ -2,6 +2,4 @@
 .pio/
 .vscode/
 *.pem
-!keys/ota_pub_*.pem
-*-signed.bin
 dist/
