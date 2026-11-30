@@ -54,7 +54,6 @@ void spkOff(void *) { if (spkOn) ledcWrite(kSpkCh, 0); }
 
 namespace hw {
 void begin() {
-  pinMode(0, INPUT_PULLUP);
   BOOT_STEP("tft.init (ILI9341 HSPI, XPT2046 VSPI)", tft.init());
   tft.setRotation(1);  // landscape 320x240
   BOOT_STEP("backlight", tft.setBrightness(200));
@@ -68,7 +67,6 @@ bool touch(int16_t &x, int16_t &y) {
 void flush(int32_t x, int32_t y, int32_t w, int32_t h, const uint8_t *px) {
   tft.pushImage(x, y, w, h, reinterpret_cast<const lgfx::rgb565_t *>(px));
 }
-bool bootButtonPressed() { return digitalRead(0) == LOW; }
 void beepPower(bool on) {
   if (on == spkOn) return;
   if (on) {

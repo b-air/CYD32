@@ -47,7 +47,7 @@
 #define LV_FONT_UNSCII_8 1
 #define LV_FONT_UNSCII_16 1   /* v9 sonar: bearings, IDs, counts */
 #define LV_FONT_DEFAULT &lv_font_montserrat_12
-#define LV_USE_QRCODE 1
+#define LV_USE_QRCODE 0
 #define LV_USE_THEME_DEFAULT 1
 #define LV_THEME_DEFAULT_DARK 1
 #define LV_USE_CALENDAR 0

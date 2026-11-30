@@ -13,8 +13,8 @@
 #include "creature_rules.h"
 #include "detections.h"
 #include "scanner.h"
-#include "fw_status.h"
 #include "ota_portal.h"
+#include "ota_wifi.h"
 #include "privacy.h"
 #include "ui_layout.h"
 #include "ui_radar.h"
@@ -28,10 +28,9 @@ namespace {
 lv_color_t C(uint16_t v) { return lv_color_make(((v >> 11) & 0x1f) << 3, ((v >> 5) & 0x3f) << 2, (v & 0x1f) << 3); }
 constexpr int kTop = CYD32_HEADER_H, kTabY = CYD32_TAB_Y, kContentH = CYD32_CONTENT_H;
 
-lv_obj_t *scr, *header, *headerLbl, *statusLbl, *banner, *content, *tabbar;
+lv_obj_t *scr, *header, *headerLbl, *banner, *content, *tabbar;
 ui::Screen cur = ui::BOOT;
-bool updateReq = false, unsignedBanner = false;
-int unsignedDecision = -1;
+bool updateReq = false, cancelReq = false;
 // per-screen widgets
 lv_obj_t *bootBar, *bootPct, *bootStat[3], *bootLogo, *bootTitle, *scanLine;
 lv_timer_t *fxTimer = nullptr;
@@ -64,7 +63,7 @@ constexpr int kListRows = 9;
 lv_obj_t *listRows[kListRows], *listEmpty, *dashTop;
 det::Entry listEnt[kListRows];
 int listN = 0;
-lv_obj_t *otaQr, *otaInfo, *otaBar, *otaMsg, *otaConfirm;
+lv_obj_t *otaToken, *otaInfo, *otaBar, *otaMsg, *otaConfirm, *otaClose;
 uint32_t nowMs = 0;
 
 lv_obj_t *label(lv_obj_t *p, const char *t, const lv_font_t *f, uint16_t col) {
@@ -89,7 +88,7 @@ lv_obj_t *button(lv_obj_t *p, const char *t, int x, int y, int w, int h, lv_even
   lv_obj_set_style_bg_color(b, C(CYD32_COL_GRID), LV_STATE_PRESSED);
   lv_obj_t *l = label(b, t, &lv_font_montserrat_14, col);
   lv_obj_center(l);
-  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
+  if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
   return b;
 }
 void onShow(lv_event_t *e) { ui::show((ui::Screen)(intptr_t)lv_event_get_user_data(e)); }
@@ -147,10 +146,8 @@ void buildChrome() {
     lv_obj_set_pos(hdr[i], hx[i], 4);
   }
   headerLbl = hdr[0];
-  statusLbl = label(header, "", &lv_font_unscii_8, CYD32_COL_CYAN);
-  lv_obj_align(statusLbl, LV_ALIGN_RIGHT_MID, -4, 0);
   banner = box(scr, CYD32_HEADER_X, CYD32_HEADER_Y, CYD32_HEADER_W, CYD32_HEADER_H, CYD32_COL_HIT);
-  lv_obj_t *bl = label(banner, "UNSIGNED FIRMWARE MODE", &lv_font_unscii_8, CYD32_COL_WHITE);
+  lv_obj_t *bl = label(banner, "OTA OPEN - UNSIGNED, LAN ONLY", &lv_font_unscii_8, CYD32_COL_WHITE);
   lv_obj_center(bl);
   lv_obj_add_flag(banner, LV_OBJ_FLAG_HIDDEN);
   content = box(scr, CYD32_CONTENT_X, CYD32_CONTENT_Y, CYD32_CONTENT_W, CYD32_CONTENT_H, CYD32_COL_BG);
@@ -181,7 +178,6 @@ void styleChrome() {
     lv_obj_set_style_text_color(l, C(on ? CYD32_SONAR_BG_CYD : CYD32_SONAR_G4), 0);
     lv_obj_center(l);
   }
-  lv_obj_set_style_text_color(statusLbl, C(phosphor ? CYD32_SONAR_G3 : CYD32_COL_CYAN), 0);
 }
 
 // --- v9 phosphor boot --------------------------------------------------------
@@ -280,7 +276,6 @@ void buildBoot() {
   const char *st[3] = {"BLE --", "WIFI --", "RID --"};
   const int sx[3] = {88, 152, 224};
   for (int i = 0; i < 3; i++) bootStat[i] = stageLabel(st[i], &lv_font_unscii_8, CYD32_SONAR_G2, LV_ALIGN_TOP_LEFT, sx[i], CYD_BOOT_STATUS_Y);
-  stageLabel(CYD32_HOLD_HINT, &lv_font_unscii_8, CYD32_SONAR_G3, LV_ALIGN_TOP_MID, 0, 186);
   stageLabel("BOOT", &lv_font_unscii_8, CYD32_SONAR_G4, LV_ALIGN_TOP_LEFT, 4, 3);
   stageLabel("SELF-TEST", &lv_font_unscii_8, CYD32_SONAR_G2, LV_ALIGN_TOP_LEFT, 4, 13);
   bootPct = stageLabel("0%", &lv_font_unscii_8, CYD32_SONAR_G4, LV_ALIGN_TOP_RIGHT, -4, 3);
@@ -1002,31 +997,55 @@ void buildStub(const char *title, const char *what) {
   lv_obj_t *p = label(content, "Coming in phase 3", &lv_font_montserrat_14, CYD32_COL_CYAN);
   lv_obj_align(p, LV_ALIGN_BOTTOM_MID, 0, -20);
 }
-void onStartUpdate(lv_event_t *) { updateReq = true; }
-void buildUpdateConfirm() {
-  lv_obj_t *s = label(content, "Update mode stops scanning and opens a\ntemporary WPA2 hotspot for 10 minutes.\n\n1. Scan the QR code with the iPhone\n   camera to join the hotspot.\n2. Open http://192.168.4.1 in Safari.\n3. Upload the signed .bin file.", &lv_font_unscii_8, CYD32_COL_WHITE);
-  lv_obj_set_pos(s, 6, 10);
-  button(content, "Start update mode", 60, 110, 200, 44, onStartUpdate, nullptr, CYD32_COL_OK);
+// OTA gesture: press and hold the button for ota_portal::kHoldMs. Releasing
+// early does nothing; the label counts down while the finger stays on it.
+uint32_t holdT0 = 0;
+bool holdFired = false;
+constexpr const char *kHoldTxt = "Hold 3 s to open";
+void onHoldOpen(lv_event_t *e) {
+  const lv_event_code_t c = lv_event_get_code(e);
+  lv_obj_t *l = lv_obj_get_child(lv_event_get_current_target_obj(e), 0);
+  if (c == LV_EVENT_PRESSED) {
+    holdT0 = lv_tick_get();
+    holdFired = false;
+  } else if (c == LV_EVENT_PRESSING && !holdFired) {
+    const uint32_t el = lv_tick_elaps(holdT0);
+    if (el >= ota_portal::kHoldMs) { holdFired = true; updateReq = true; lv_label_set_text(l, "Opening..."); return; }
+    char t[24];
+    snprintf(t, sizeof t, "Keep holding... %lu", (unsigned long)((ota_portal::kHoldMs - el + 999) / 1000));
+    lv_label_set_text(l, t);
+  } else if ((c == LV_EVENT_RELEASED || c == LV_EVENT_PRESS_LOST) && !holdFired) {
+    lv_label_set_text(l, kHoldTxt);
+  }
 }
+void buildUpdateConfirm() {
+  if (!ota_wifi::configured()) {
+    lv_obj_t *s = label(content, "LAN UPDATE: no Wi-Fi network set.\n\nOn the USB serial console (115200),\nsend these two lines:\n\n  ota-wifi ssid <network name>\n  ota-wifi pass <passphrase>\n\nThen open this screen again.", &lv_font_unscii_8, CYD32_COL_WHITE);
+    lv_obj_set_pos(s, 6, 10);
+    return;
+  }
+  lv_obj_t *s = label(content, "LAN UPDATE - UNSIGNED, OWN DEVICES\n\nScanning stops and the device joins\nthe Wi-Fi network set over USB for\n5 minutes. Upload from a computer on\nthe same network with the token\nshown on screen (see README).", &lv_font_unscii_8, CYD32_COL_WHITE);
+  lv_obj_set_pos(s, 6, 8);
+  holdFired = false;
+  lv_obj_t *b = button(content, kHoldTxt, 60, 120, 200, 44, nullptr, nullptr, CYD32_COL_HIT);
+  lv_obj_add_event_cb(b, onHoldOpen, LV_EVENT_ALL, nullptr);
+}
+void onCloseSession(lv_event_t *) { cancelReq = true; }
 void buildOta() {
   otaConfirm = nullptr;
-  otaQr = lv_qrcode_create(content);
-  lv_qrcode_set_size(otaQr, 140);
-  lv_qrcode_set_dark_color(otaQr, lv_color_black());
-  lv_qrcode_set_light_color(otaQr, lv_color_white());
-  lv_obj_set_pos(otaQr, 8, 8);
-  lv_obj_set_style_border_color(otaQr, lv_color_white(), 0);
-  lv_obj_set_style_border_width(otaQr, 4, 0);
-  const ota_portal::State &st = ota_portal::state();
-  lv_qrcode_update(otaQr, st.qr, strlen(st.qr));
+  lv_obj_t *t = label(content, "TOKEN", &lv_font_unscii_8, CYD32_COL_AMBER);
+  lv_obj_set_pos(t, 8, 8);
+  otaToken = label(content, "", &lv_font_montserrat_24, CYD32_COL_WHITE);
+  lv_obj_set_pos(otaToken, 8, 20);
   otaInfo = label(content, "", &lv_font_unscii_8, CYD32_COL_WHITE);
-  lv_obj_set_pos(otaInfo, 160, 8);
+  lv_obj_set_pos(otaInfo, 8, 56);
   otaBar = lv_bar_create(content);
-  lv_obj_set_size(otaBar, 150, 10); lv_obj_set_pos(otaBar, 160, 128);
+  lv_obj_set_size(otaBar, 300, 10); lv_obj_set_pos(otaBar, 8, 128);
   lv_obj_set_style_bg_color(otaBar, C(CYD32_COL_GRID), 0);
   lv_obj_set_style_bg_color(otaBar, C(CYD32_COL_AMBER), LV_PART_INDICATOR);
   otaMsg = label(content, "", &lv_font_unscii_8, CYD32_COL_CYAN);
-  lv_obj_set_pos(otaMsg, 160, 146); lv_obj_set_width(otaMsg, 158);
+  lv_obj_set_pos(otaMsg, 8, 146); lv_obj_set_width(otaMsg, 200);
+  otaClose = button(content, "Close", 220, 140, 92, 36, onCloseSession, nullptr, CYD32_COL_OK);
 }
 void onDowngrade(lv_event_t *e) { ota_portal::confirmDowngrade(lv_event_get_user_data(e) != nullptr); }
 void refreshOta() {
@@ -1045,22 +1064,27 @@ void refreshOta() {
   } else if (!ask && otaConfirm) {
     lv_obj_delete(otaConfirm); otaConfirm = nullptr;
   }
+  lv_label_set_text(otaToken, st.token[0] ? st.token : "----------");
   char t[200];
-  snprintf(t, sizeof t, "UPDATE MODE\n\nSSID %s\nPASS %s\n\nhttp://192.168.4.1\n\n%lu:%02lu left\n%s\n%lu KB",
-           st.ssid, st.pass, (unsigned long)st.remainingS / 60, (unsigned long)st.remainingS % 60,
-           st.unsignedArmed ? "UNSIGNED ARMED" : "signed only", (unsigned long)st.received / 1024);
+  snprintf(t, sizeof t, "Wi-Fi  %.32s\nURL    %s%s%s\n%lu:%02lu left  %lu KB  bad tokens %u/%u",
+           st.ssid, st.ip[0] ? "http://" : "joining...", st.ip, st.ip[0] ? "/update" : "",
+           (unsigned long)st.remainingS / 60, (unsigned long)st.remainingS % 60, (unsigned long)st.received / 1024,
+           (unsigned)st.badTokens, (unsigned)ota_portal::kMaxBadTokens);
   lv_label_set_text(otaInfo, t);
   lv_bar_set_value(otaBar, st.expected ? (int)(100.0 * st.received / st.expected) : 0, LV_ANIM_OFF);
   lv_label_set_text(otaMsg, st.msg);
-  lv_obj_set_style_text_color(otaMsg, C(st.phase == ota_portal::FAILED ? CYD32_COL_HIT : st.phase == ota_portal::SUCCESS ? CYD32_COL_OK : CYD32_COL_CYAN), 0);
+  lv_obj_set_style_text_color(otaMsg, C(st.phase == ota_portal::FAILED || st.phase == ota_portal::CLOSED ? CYD32_COL_HIT : st.phase == ota_portal::SUCCESS ? CYD32_COL_OK : CYD32_COL_CYAN), 0);
+  const bool closable = st.phase == ota_portal::CONNECTING || st.phase == ota_portal::WAITING || st.phase == ota_portal::FAILED;
+  if (closable) lv_obj_remove_flag(otaClose, LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_add_flag(otaClose, LV_OBJ_FLAG_HIDDEN);
 }
 lv_obj_t *aboutWifi = nullptr;
 void buildAbout() {
   char t[400];
   snprintf(t, sizeof t,
-           "CYD32 - passive RF sonar (receive only)\nVersion  %s\nCommit   %s\nLicence  %s\nTarget   %s\nStatus   %s\nKey      %s\n\n\n\n\nSource code:\n%s\n"
+           "CYD32 - passive RF sonar (receive only)\nVersion  %s\nCommit   %s\nLicence  %s\nTarget   %s\nOTA      unsigned, LAN only\n\n\n\n\n\nSource code:\n%s\n"
            "ABSOLUTELY NO WARRANTY. Free software:\nredistribute it under the AGPL-3.0;\nget the source at the URL above.",
-           CYD32_VERSION, CYD32_COMMIT, CYD32_LICENSE, CYD32_TARGET, fw_status::kindStr(), fw_status::keyFingerprint(), CYD32_SOURCE_URL);
+           CYD32_VERSION, CYD32_COMMIT, CYD32_LICENSE, CYD32_TARGET, CYD32_SOURCE_URL);
   lv_obj_t *l = label(content, t, &lv_font_unscii_8, CYD32_COL_WHITE);
   lv_obj_set_pos(l, 2, 2);
   aboutWifi = label(content, "", &lv_font_unscii_8, CYD32_SONAR_G4);
@@ -1082,13 +1106,6 @@ void refreshAbout() {
   lv_label_set_text(aboutWifi, t);
   lv_obj_set_style_text_color(aboutWifi, C(d.ready ? CYD32_SONAR_G4 : CYD32_COL_HIT), 0);
 }
-void onUnsigned(lv_event_t *e) { unsignedDecision = (int)(intptr_t)lv_event_get_user_data(e); }
-void buildUnsignedConfirm() {
-  lv_obj_t *s = label(content, CYD32_UNSIGNED_BODY, &lv_font_unscii_8, CYD32_COL_WHITE);
-  lv_obj_set_pos(s, 8, 8);
-  button(content, "Cancel", 10, 120, 140, 44, onUnsigned, (void *)0, CYD32_COL_OK);
-  button(content, "Arm unsigned", 170, 120, 140, 44, onUnsigned, (void *)1, CYD32_COL_HIT);
-}
 void refreshHeader() {
   const det::Counts c = det::counts();
   char t[8];
@@ -1107,8 +1124,8 @@ void refreshHeader() {
   const uint16_t rDigit = CYD32_COL_DRONE;  // drones: true yellow #FCEE0A on every screen
   const uint16_t cols[7] = {digit, letter, wDigit, letter, digit, letter, rDigit};
   for (int i = 0; i < 7; i++) lv_obj_set_style_text_color(hdr[i], C(cols[i]), 0);
-  lv_label_set_text(statusLbl, fw_status::kindStr());
-  if (unsignedBanner || fw_status::kind() == fw_status::UNSIGNED) lv_obj_remove_flag(banner, LV_OBJ_FLAG_HIDDEN);
+  // Red banner for the whole LAN update session (it ends with a reboot).
+  if (ota_portal::state().phase != ota_portal::IDLE) lv_obj_remove_flag(banner, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_add_flag(banner, LV_OBJ_FLAG_HIDDEN);
 }
 }  // namespace
@@ -1136,7 +1153,7 @@ void show(Screen s) {
   anim = nullptr; curSpec = nullptr; playingHappy = playingHatch = false;
   cur = s;
   phosphor = s == SONAR;
-  const bool tabs = s != BOOT && s != OTA && s != UNSIGNED_CONFIRM;
+  const bool tabs = s != BOOT && s != OTA;
   if (tabs) lv_obj_remove_flag(tabbar, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(tabbar, LV_OBJ_FLAG_HIDDEN);
   // The v9 boot screen is full screen (no header strip).
   if (s == BOOT) lv_obj_add_flag(header, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(header, LV_OBJ_FLAG_HIDDEN);
@@ -1155,7 +1172,6 @@ void show(Screen s) {
     case UPDATE_CONFIRM: buildUpdateConfirm(); break;
     case OTA: buildOta(); break;
     case ABOUT: buildAbout(); break;
-    case UNSIGNED_CONFIRM: buildUnsignedConfirm(); break;
   }
   refresh();
 }
@@ -1174,8 +1190,7 @@ void refresh() {
 }
 bool takeUpdateRequest() { bool r = updateReq; updateReq = false; return r; }
 bool pinnedTarget(uint32_t &id) { id = trackedId; return hasTracked; }
-int takeUnsignedDecision() { int d = unsignedDecision; unsignedDecision = -1; return d; }
-void setUnsignedBanner(bool on) { unsignedBanner = on; refreshHeader(); }
+bool takeCancelRequest() { bool r = cancelReq; cancelReq = false; return r; }
 void setBootProgress(int pct, const char *msg) {
   if (cur != BOOT || !bootBar) return;
   if (pct < 0) pct = 0;

@@ -6,9 +6,9 @@
 #include "lvgl.h"
 #include "creature.h"
 #include "detections.h"
-#include "fw_status.h"
 #include "hw.h"
 #include "ota_portal.h"
+#include "ota_wifi.h"
 #include "privacy.h"
 #include "scanner.h"
 #include "ui.h"
@@ -43,7 +43,7 @@ constexpr int kBufLines = 24;
 alignas(LV_DRAW_BUF_ALIGN) uint8_t drawBuf[CYD32_SCREEN_W * kBufLines * 2];
 static_assert(LV_DRAW_BUF_ALIGN <= 16, "unexpected LVGL draw buffer alignment");
 #endif
-bool otaMode = false, unsignedArmed = false, selfTestDone = false;
+bool otaMode = false, selfTestDone = false;
 uint32_t bootMs = 0, lastRefresh = 0;
 
 uint32_t tick() { return millis(); }
@@ -127,7 +127,7 @@ void setup() {
   BOOT_STEP("privacy", privacy::begin());
   BOOT_STEP("detections", det::begin());
   BOOT_STEP("creature", creature::begin());
-  BOOT_STEP("fw_status", fw_status::begin());
+  BOOT_STEP("ota_wifi", ota_wifi::begin());
   BOOT_STEP("hw", hw::begin());
   uint8_t *buf = nullptr;
 #ifdef CYD32_HW_M5STACK_STOPWATCH
@@ -181,26 +181,9 @@ void setup() {
   if (firstFrameTimer) { esp_timer_stop(firstFrameTimer); esp_timer_delete(firstFrameTimer); firstFrameTimer = nullptr; }
   BOOT_LOG("first frame: %u flushes", (unsigned)flushCount);
 
-  // Physical gesture for the one-shot unsigned mode: hold the board button
-  // (BOOT / GPIO0 on CYD, KEYA / GPIO2 on StopWatch) for 3 s during the splash.
-  // The splash waits while the button is held, so a full 3 s hold always fits.
-  // On CYD, pressing BOOT *before* reset enters the ROM USB bootloader instead.
-  constexpr uint32_t kHoldMs = 3000;
-  uint32_t held = 0;
-  for (int i = 0; i <= 30 || (held > 0 && held < kHoldMs); i++) {
-    const int p = i < 30 ? i : 30;
-    ui::setBootProgress(p * 100 / 30, p < 10 ? "BLE OK" : p < 20 ? "WIFI OK" : "RID OK");
-    held = hw::bootButtonPressed() ? held + 100 : 0;
+  for (int i = 0; i <= 30; i++) {
+    ui::setBootProgress(i * 100 / 30, i < 10 ? "BLE OK" : i < 20 ? "WIFI OK" : "RID OK");
     pump(100);
-    if (held >= kHoldMs) break;
-  }
-  if (held >= kHoldMs) {
-    ui::show(ui::UNSIGNED_CONFIRM);
-    int d = -1;
-    const uint32_t t0 = millis();
-    while (d < 0 && millis() - t0 < 30000) { pump(20); d = ui::takeUnsignedDecision(); }
-    unsignedArmed = d == 1;  // RAM only: valid for this boot and one update
-    ui::setUnsignedBanner(unsignedArmed);
   }
   BOOT_STEP("scanner", scanner::begin());
   BOOT_STEP("ui home", ui::show(ui::HOME));
@@ -211,8 +194,10 @@ void loop() {
   lv_timer_handler();
   const uint32_t now = millis();
   if (otaMode) {
+    if (ui::takeCancelRequest()) ota_portal::cancel();
     ota_portal::loop();
   } else {
+    ota_wifi::pollSerial();
     scanner::loop();
 #ifdef CYD32_HW_M5STACK_STOPWATCH
     static uint32_t lastWd = 0;  // the RAM log does not need more than 2 Hz
@@ -221,11 +206,11 @@ void loop() {
     uint32_t pinned = 0;
     const bool hasPinned = ui::pinnedTarget(pinned);
     beep::tick(now, hasPinned, pinned);  // no-op while the beep is OFF (default)
-    if (ui::takeUpdateRequest()) {
+    // Physical gesture done on the device (ota_portal.h); the session ends with a reboot.
+    if (ui::takeUpdateRequest() && ota_wifi::configured()) {
       beep::setEnabled(false);
       scanner::stop();
-      ota_portal::start(unsignedArmed);
-      unsignedArmed = false;
+      ota_portal::start();
       otaMode = true;
       ui::show(ui::OTA);
     }

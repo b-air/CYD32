@@ -97,10 +97,6 @@ void flush(int32_t x, int32_t y, int32_t w, int32_t h, const uint8_t *px) {
   // so there is nothing to wait for before lv_display_flush_ready().
   M5.Display.pushImage(x, y, w, h, reinterpret_cast<const m5gfx::rgb565_t *>(px));
 }
-bool bootButtonPressed() {
-  poll();
-  return M5.BtnA.isPressed();  // KEYA (yellow), GPIO2, active low
-}
 bool btnAClicked() { poll(); const bool c = latchA; latchA = false; return c; }
 bool btnBClicked() { poll(); const bool c = latchB; latchB = false; return c; }
 bool btnAHeld() { poll(); const bool c = latchAH; latchAH = false; return c; }
