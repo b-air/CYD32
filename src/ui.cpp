@@ -10,6 +10,7 @@
 #include "cyd32_build_gen.h"
 #include "cyd32_palette.h"
 #include "creature.h"
+#include "creature_rules.h"
 #include "detections.h"
 #include "scanner.h"
 #include "fw_status.h"
@@ -42,7 +43,7 @@ lv_obj_t *stage = nullptr, *radarObj = nullptr;
 lv_obj_t *hudTgt, *hudDrn, *hudSel[3], *hudMode, *hudBeep;
 lv_obj_t *hdr[7], *tabBtn[4];
 bool phosphor = false;
-lv_obj_t *creaImg, *creaInfo, *creaBar, *flash;
+lv_obj_t *creaImg, *creaName, *creaInfo, *creaTraits, *creaBar, *flash;
 lv_obj_t *detRows[14], *detHit, *detBody;
 // Selected device (sonar tap, list row) for DETAILS; tracked = pinned on the sonar.
 det::Entry selEnt;
@@ -233,18 +234,23 @@ radar::Style cydStyle(bool boot) {
     s.bearMaj = CYD32_SONAR_G4; s.bearMin = CYD32_SONAR_G2;
     s.bearSkip = (1u << 2) | (1u << 3) | (1u << 9) | (1u << 10);  // 060 090 270 300 behind the titles
   } else {
+    static_assert(CYD_SONAR_LABEL_GAP == CYD_SONAR_TICK_LEN_30 + 2, "labels sit 2 px outside the major ticks");
     s.cx = CYD_SONAR_CX; s.cy = CYD_SONAR_CY - kTop;
+    s.rx = CYD_SONAR_RX; s.ry = CYD_SONAR_RY;
     for (int i = 0; i < 3; i++) s.rings[i] = cyd_sonar_ring_r[i];
     s.rim = cyd_sonar_ring_r[3];
     s.ringCol = CYD32_SONAR_G2;
-    s.crossR = s.rim;
-    s.bearR = CYD_SONAR_LABEL_R;
+    s.crossR = s.rx;
+    s.bearR = (int16_t)(CYD_SONAR_RX + CYD_SONAR_LABEL_GAP);
     s.bearMaj = CYD32_SONAR_G4; s.bearMin = CYD32_SONAR_G3;
+    // 000 / 150 / 180 / 210 sit on the header or the bottom legend.
+    s.bearSkip = (1u << 0) | (1u << 5) | (1u << 6) | (1u << 7);
     s.echoR = CYD_SONAR_ECHO_R;
     s.boxSize = CYD_SONAR_TARGET_BOX;
     s.boxW = 1;
     // Rings are RSSI steps (rssi_track.h): ring 1 = -50 dBm is drawn as the
-    // dotted CLOSE ring, plus a VERY CLOSE ring at -42 dBm.
+    // dotted CLOSE ring, plus a VERY CLOSE ring at -42 dBm. On the oval the
+    // same fraction of rx and of ry is the ellipse of that step.
     s.rings[0] = 0;
     s.closeR = cyd_sonar_ring_r[0];
     s.veryCloseR = (int16_t)(s.rim * (-35 - rssi::kVeryCloseDbm) / 60);
@@ -347,10 +353,12 @@ void buildSonar() {
   stageLabel("DRN", &lv_font_unscii_8, CYD32_SONAR_G3, LV_ALIGN_TOP_RIGHT, -5, 4);
   hudDrn = stageLabel("00", &lv_font_unscii_16, CYD32_SONAR_DRONE, LV_ALIGN_TOP_RIGHT, -5, 13);
   hudBeep = stageLabel("BEEP", &lv_font_unscii_8, CYD32_SONAR_G4, LV_ALIGN_TOP_RIGHT, -5, 34);
-  stageLabel("RX ONLY", &lv_font_unscii_8, CYD32_SONAR_G4, LV_ALIGN_TOP_LEFT, 5, 142);
-  stageLabel("ANGLE IS", &lv_font_unscii_8, CYD32_SONAR_G2, LV_ALIGN_TOP_LEFT, 5, 152);
-  stageLabel("INDICATIVE", &lv_font_unscii_8, CYD32_SONAR_G2, LV_ALIGN_TOP_LEFT, 5, 162);
-  for (int i = 0; i < 3; i++) hudSel[i] = stageLabel("", &lv_font_unscii_8, CYD32_SONAR_G3, LV_ALIGN_TOP_RIGHT, -5, 142 + i * 10);
+  // Screen y 172 (under the oval). Stage origin is the header bottom.
+  constexpr int kLegend = 172 - kTop;
+  stageLabel("RX ONLY", &lv_font_unscii_8, CYD32_SONAR_G4, LV_ALIGN_TOP_LEFT, 5, kLegend);
+  stageLabel("ANGLE IS", &lv_font_unscii_8, CYD32_SONAR_G2, LV_ALIGN_TOP_LEFT, 5, kLegend + 10);
+  stageLabel("INDICATIVE", &lv_font_unscii_8, CYD32_SONAR_G2, LV_ALIGN_TOP_LEFT, 5, kLegend + 20);
+  for (int i = 0; i < 3; i++) hudSel[i] = stageLabel("", &lv_font_unscii_8, CYD32_SONAR_G3, LV_ALIGN_TOP_RIGHT, -5, kLegend + i * 10);
   // Positions refresh at ~7 Hz (RSSI is smoothed per packet in det::report).
   sonarTimer = lv_timer_create(sonarTick, 150, nullptr);
 }
@@ -414,8 +422,8 @@ void refreshSonar() {
 
 // Light creature renderer: decode the current I4 frame (key + sequential
 // deltas) into one shared 64x64 RGB565A8 buffer (12 KB) and zoom with LVGL.
-// Extra 4 KB: I4 playback state + a compose scratch so trait overlays do not
-// bake into the animation buffer. LVGL 9 cannot scale I4 directly.
+// Trait ornaments are not drawn; unlocked traits are listed as text.
+// LVGL 9 cannot scale I4 directly.
 constexpr int kSpr = 64;
 constexpr size_t kI4Size = kSpr * kSpr / 2;
 constexpr size_t kRgbSize = kSpr * kSpr * 3;
@@ -426,10 +434,11 @@ const cyd32_anim_t *anim = nullptr;
 lv_timer_t *animTimer = nullptr;
 uint16_t animFrame = 0;
 bool playingHappy = false, reactReq = false, playingHatch = false;
-uint32_t lastUniques = 0, growStart = 0, popStart = 0;
+uint32_t lastUniques = 0, growStart = 0;
 uint16_t growFrom = 256, growTo = 256;
-uint8_t popping = 0;
-constexpr uint32_t kGrowMs = 560, kPopMs = 560;
+constexpr uint32_t kGrowMs = 560;
+// FEED grants this much XP on the chomp. The button caption uses the same value.
+constexpr int kFeedXp = 2;
 // V4: the egg (first hatch frame) sits for 3 s before the hatch plays; the
 // baby then grows with unique detections (creature::size()).
 constexpr uint32_t kEggIdleMs = 3000;
@@ -517,33 +526,6 @@ void gotoFrame(const cyd32_anim_t *a, uint16_t i) {
   for (uint16_t f = 1; f <= i; f++) applyDelta(a->delta + a->off[f - 1], deltaSlice(a, (uint16_t)(f - 1)));
   animFrame = i;
 }
-void blitTrait(uint8_t *dst, const cyd32_trait_t *tr, int frame, float scale) {
-  if (!tr->px || !tr->anchor || scale <= 0) return;
-  const int nw = (int)(tr->w * scale + 0.5f);
-  const int nh = (int)(tr->h * scale + 0.5f);
-  if (nw < 1 || nh < 1) return;
-  const int sw = (tr->w + 1) / 2;
-  const int inst = tr->inst ? tr->inst : 1;
-  for (int k = 0; k < inst; k++) {
-    const int ax = tr->anchor[frame * 4 + k * 2];
-    const int ay = tr->anchor[frame * 4 + k * 2 + 1];
-    const int px0 = ax + ((int)tr->w - nw) / 2;
-    const int py0 = ay + ((int)tr->h - nh) / 2;
-    for (int j = 0; j < nh; j++) {
-      const int sy = j * tr->h / nh;
-      for (int i = 0; i < nw; i++) {
-        const int sx = i * tr->w / nw;
-        uint8_t v = tr->px[sy * sw + sx / 2];
-        v = (sx & 1) ? (uint8_t)(v & 0x0f) : (uint8_t)(v >> 4);
-        if (!v) continue;
-        const int X = px0 + i, Y = py0 + j;
-        if ((unsigned)X >= kSpr || (unsigned)Y >= kSpr) continue;
-        uint8_t *d = &dst[Y * 32 + X / 2];
-        *d = (X & 1) ? (uint8_t)((*d & 0xF0) | v) : (uint8_t)((*d & 0x0F) | (v << 4));
-      }
-    }
-  }
-}
 void decodeRgb(const uint8_t *src, const uint32_t *pal) {
   uint16_t *rgb = (uint16_t *)rgbBuf;
   uint8_t *alpha = rgbBuf + kSpr * kSpr * 2;
@@ -570,18 +552,6 @@ uint16_t currentZoom() {
 void compose() {
   if (!i4Buf || !rgbBuf || !anim || !creaImg) return;
   memcpy(i4Draw, i4Buf, kI4Size);
-  const uint8_t bits = creature::unlockedTraits();
-  if (bits && curSpec && creature::size() >= 2) {
-    const int nAnc = curSpec->adult_idle ? curSpec->adult_idle->n : 12;
-    const int fr = nAnc ? (int)(animFrame % nAnc) : 0;
-    const float popT = popping && popStart ? backEase((float)(nowMs - popStart) / (float)kPopMs) : 1.f;
-    for (int i = 0; i < 8; i++) {
-      if (!(bits & (uint8_t)(1u << i))) continue;
-      float sc = 1.f;
-      if (popping & (uint8_t)(1u << i)) sc = popT;
-      blitTrait(i4Draw, &curSpec->traits[i], fr, sc);
-    }
-  }
   decodeRgb(i4Draw, anim->pal);
   rgbDsc.header.magic = LV_IMAGE_HEADER_MAGIC;
   rgbDsc.header.cf = LV_COLOR_FORMAT_RGB565A8;
@@ -633,7 +603,6 @@ void startHappy() {
 }
 void animTick(lv_timer_t *t) {
   nowMs = lv_tick_get();
-  if (popping && popStart && nowMs - popStart >= kPopMs) { popping = 0; popStart = 0; }
   const bool eggHold = playingHatch && (eggWait || (int32_t)(nowMs - eggHoldUntil) < 0);
   // Frames advance at the clip's own rate; the timer runs faster (40 ms)
   // only while FEED plays, for a smooth squash and stretch.
@@ -651,16 +620,18 @@ void animTick(lv_timer_t *t) {
       animFrame = 0;
     }
   }
-  if (feed::consumeChomp()) { creature::addXp(2); reactReq = true; }
+  if (feed::consumeChomp()) { creature::addXp(kFeedXp); reactReq = true; }
   if (reactReq && !playingHatch && !playingHappy) { reactReq = false; startHappy(); }
   if (creaToast && toastUntil && (int32_t)(nowMs - toastUntil) >= 0) { toastUntil = 0; lv_label_set_text(creaToast, ""); }
   compose();
   lv_timer_set_period(t, feed::active() && frameMs > 40 ? 40 : frameMs);
 }
-// Creature layout (content coordinates): the sprite stands on a pivot at
-// (84, 168), so the 120 px stage 4 fits above it; text, bar and buttons in a
-// column from x 168.
-constexpr int kCreaPx = 84, kCreaPy = 168;
+// Creature layout, content coordinates (content origin is screen y 18).
+// The sprite stands on screen pivot (92, 198). Text is a 126 px column at
+// x 190: name, six stat lines, two trait lines, a 126x6 bar, then PET / FEED
+// stacked at 126x28. A G1 rule separates the sprite from the column.
+constexpr int kCreaPx = 92, kCreaPy = 180;
+constexpr int kCreaX = 190, kCreaW = 126;
 // PET: forget the 25 oldest devices of the 3-minute window (the creature
 // shrinks at once, never back to an egg) and +1 XP.
 void onPet(lv_event_t *) {
@@ -686,8 +657,40 @@ void onFeed(lv_event_t *) {
   f.font = &lv_font_montserrat_14;
   feed::start(content, f);
 }
+// Press fills the button cyan and flips both captions to the background colour.
+// Align offsets account for the 2 px border, which LVGL keeps inside the widget:
+// title 8 px from the outer left, caption 7 px from the outer right.
+void paintCreaBtn(lv_obj_t *b) {
+  const bool on = lv_obj_has_state(b, LV_STATE_PRESSED);
+  lv_obj_set_style_bg_color(b, C(on ? CYD32_COL_CYAN : CYD32_SONAR_G1), 0);
+  lv_obj_set_style_text_color(lv_obj_get_child(b, 0), C(on ? CYD32_SONAR_BG_CYD : CYD32_COL_CYAN), 0);
+  lv_obj_set_style_text_color(lv_obj_get_child(b, 1), C(on ? CYD32_SONAR_BG_CYD : CYD32_SONAR_G3), 0);
+}
+void onCreaBtnVis(lv_event_t *e) { paintCreaBtn(static_cast<lv_obj_t *>(lv_event_get_target(e))); }
+lv_obj_t *creaBtn(const char *title, const char *cap, int y, lv_event_cb_t cb) {
+  lv_obj_t *b = box(content, kCreaX, y, kCreaW, 28, CYD32_SONAR_G1);
+  lv_obj_set_style_border_color(b, C(CYD32_COL_CYAN), 0);
+  lv_obj_set_style_border_width(b, 2, 0);
+  lv_obj_set_style_radius(b, 0, 0);
+  lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t *t = label(b, title, &lv_font_montserrat_14, CYD32_COL_CYAN);
+  lv_obj_align(t, LV_ALIGN_LEFT_MID, 6, 0);
+  lv_obj_t *c = label(b, cap, &lv_font_unscii_8, CYD32_SONAR_G3);
+  lv_obj_align(c, LV_ALIGN_RIGHT_MID, -5, 0);
+  lv_obj_add_event_cb(b, onCreaBtnVis, LV_EVENT_PRESSED, nullptr);
+  lv_obj_add_event_cb(b, onCreaBtnVis, LV_EVENT_RELEASED, nullptr);
+  lv_obj_add_event_cb(b, onCreaBtnVis, LV_EVENT_PRESS_LOST, nullptr);
+  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
+  return b;
+}
+void clipColumn(lv_obj_t *l) {
+  lv_obj_set_width(l, kCreaW);
+  lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
+  lv_obj_set_style_text_line_space(l, 2, 0);  // unscii 8 + 2 = the 10 px stat pitch
+}
 void buildCreature() {
   curSpec = creature::spec();
+  box(content, 184, 4, 1, 174, CYD32_SONAR_G1);
   creaImg = lv_image_create(content);
   lv_obj_set_pos(creaImg, kCreaPx - kSpr / 2, kCreaPy - kSpr);
   if (!pool) {
@@ -706,16 +709,33 @@ void buildCreature() {
     startIdle();
   }
   compose();
+  creaName = label(content, "", &lv_font_montserrat_14, CYD32_COL_WHITE);
+  lv_obj_set_pos(creaName, kCreaX, 4);  // screen y 22
+  lv_obj_set_width(creaName, kCreaW);
+  lv_label_set_long_mode(creaName, LV_LABEL_LONG_CLIP);
   creaInfo = label(content, "", &lv_font_unscii_8, CYD32_COL_WHITE);
-  lv_obj_set_pos(creaInfo, 168, 6);
+  lv_obj_set_pos(creaInfo, kCreaX, 24);  // screen y 42, six lines at pitch 10
+  clipColumn(creaInfo);
+  creaTraits = label(content, "", &lv_font_unscii_8, CYD32_SONAR_G4);
+  lv_obj_set_pos(creaTraits, kCreaX, 86);  // screen y 104 / 114
+  clipColumn(creaTraits);
   creaBar = lv_bar_create(content);
-  lv_obj_set_size(creaBar, 146, 8); lv_obj_set_pos(creaBar, 168, 100);
-  lv_obj_set_style_bg_color(creaBar, C(CYD32_COL_GRID), 0);
+  lv_obj_set_size(creaBar, kCreaW, 6);
+  lv_obj_set_pos(creaBar, kCreaX, 106);  // screen y 124
+  lv_obj_set_style_radius(creaBar, 0, 0);
+  lv_obj_set_style_radius(creaBar, 0, LV_PART_INDICATOR);
+  lv_obj_set_style_pad_all(creaBar, 0, 0);
+  lv_obj_set_style_bg_opa(creaBar, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_opa(creaBar, LV_OPA_COVER, LV_PART_INDICATOR);
+  lv_obj_set_style_bg_color(creaBar, C(CYD32_SONAR_G2), 0);
   lv_obj_set_style_bg_color(creaBar, C(CYD32_COL_CYAN), LV_PART_INDICATOR);
-  button(content, "PET", 168, 116, 70, 36, onPet, nullptr, CYD32_COL_CYAN);
-  button(content, "FEED", 244, 116, 70, 36, onFeed, nullptr, CYD32_COL_CYAN);
+  char petCap[16], feedCap[12];
+  snprintf(petCap, sizeof petCap, "FORGET %d", creature_rules::kPetForget);
+  snprintf(feedCap, sizeof feedCap, "+%d XP", kFeedXp);
+  creaBtn("PET", petCap, 118, onPet);    // screen y 136
+  creaBtn("FEED", feedCap, 150, onFeed);  // screen y 168
   creaToast = label(content, "", &lv_font_unscii_8, CYD32_COL_AMBER);
-  lv_obj_set_pos(creaToast, 168, 160);
+  lv_obj_set_pos(creaToast, 4, 4);  // screen (4, 22), above the creature
   toastUntil = 0;
   flash = box(content, 0, 0, CYD32_CONTENT_W, kContentH, CYD32_COL_WHITE);
   lv_obj_add_flag(flash, LV_OBJ_FLAG_HIDDEN);
@@ -730,23 +750,33 @@ void refreshCreature() {
   const uint32_t near3 = creature::recentCount();
   const uint32_t uniq = creature::uniqueCount();
   const uint32_t drones = creature::droneCount();
-  char traits[48] = "";
+  // Word traits on the first line, band traits on the second, so "2.4" is not
+  // split by LVGL's wrap-on-dot rule.
   const char *tn[8] = {"TRK", "AP", "HOT", "OPEN", "2.4", "5", "6", "7"};
   const uint8_t bits = creature::unlockedTraits();
+  char line1[24] = "", line2[24] = "";
   for (int i = 0; i < 8; i++) {
     if (!(bits & (uint8_t)(1u << i))) continue;
-    if (traits[0]) strncat(traits, " ", sizeof traits - strlen(traits) - 1);
-    strncat(traits, tn[i], sizeof traits - strlen(traits) - 1);
+    char *line = i < 4 ? line1 : line2;
+    const size_t cap = 24;
+    if (line[0]) strncat(line, " ", cap - strlen(line) - 1);
+    strncat(line, tn[i], cap - strlen(line) - 1);
   }
-  if (!traits[0]) strncpy(traits, "-", sizeof traits - 1);
-  char t[192];
+  char traits[48];
+  if (!line1[0] && !line2[0]) snprintf(traits, sizeof traits, "-");
+  else if (!line1[0]) snprintf(traits, sizeof traits, "%s", line2);
+  else if (!line2[0]) snprintf(traits, sizeof traits, "%s", line1);
+  else snprintf(traits, sizeof traits, "%s\n%s", line1, line2);
+  char t[160];
   if (s == 0)
-    snprintf(t, sizeof t, "%s\nEGG\nhatches at\nthe first\ndevice\n\n3 min %lu", creature::name(), (unsigned long)near3);
+    snprintf(t, sizeof t, "EGG\nhatches at\nthe first\ndevice\n\n3 min %lu", (unsigned long)near3);
   else
-    snprintf(t, sizeof t, "%s\nsize %u/4\n3 min %lu\nnext %s%lu\nRID  %lu\nCth  %u\nXP   %lu\n%s",
-             creature::name(), s, (unsigned long)near3, next ? "" : "max ", (unsigned long)(next ? next : near3),
-             (unsigned long)drones, cth, (unsigned long)creature::xp(), traits);
+    snprintf(t, sizeof t, "size %u/4\n3 min %lu\nnext %s%lu\nRID  %lu\nCth  %u\nXP   %lu",
+             s, (unsigned long)near3, next ? "" : "max ", (unsigned long)(next ? next : near3),
+             (unsigned long)drones, cth, (unsigned long)creature::xp());
+  lv_label_set_text(creaName, creature::name());
   lv_label_set_text(creaInfo, t);
+  lv_label_set_text(creaTraits, traits);
   // Bar: progress inside the current size band of the 3-minute count.
   const uint32_t lo = creature::sizeFloor();
   int pct = next ? (int)(100 * ((int)near3 - (int)lo) / (int)(next - lo)) : 100;
@@ -765,8 +795,7 @@ void refreshCreature() {
     if (!playingHatch) startIdle();
   }
   if (creature::consumeCthulhuUp() && !playingHatch) startIdle();
-  const uint8_t fresh = creature::consumeNewTraits();
-  if (fresh) { popping = fresh; popStart = nowMs ? nowMs : lv_tick_get(); }
+  creature::consumeNewTraits();  // traits are text only; still clear the latch
 }
 
 // MENU: the same 6 entries as the StopWatch (ui_common.cpp), 2 x 3 buttons.
