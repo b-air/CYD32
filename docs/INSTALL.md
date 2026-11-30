@@ -2,44 +2,45 @@
 <!-- SPDX-FileCopyrightText: 2026 CYD32 contributors -->
 # CYD32 installation guide — CYD and M5Stack StopWatch
 
-**Release covered: `v0.2.0-test6`** (pre-release, built from commit `8bb5917118a2`, published 24 Nov 2026, 07:09 Berlin time). **Unsigned build: USB install only.**
+**Release covered: `v0.2.0-test7`** (pre-release, built from commit `b834095c04fd`, published 30 Nov 2026, 22:30 Berlin time). **Unsigned build:** install it over USB first; later updates can use the unsigned LAN OTA (section 4).
 
-- Release page: <https://github.com/b-air/CYD32/releases/tag/v0.2.0-test6>
-- **Private repository:** every `github.com/b-air/CYD32/...` link in this guide (release page and downloads) works only when you are **signed in to GitHub** with an account that has access to `b-air/CYD32`. Otherwise GitHub shows **404 – Not Found**.
-- There is no "Latest" release: all CYD32 builds so far are pre-releases. Open the `v0.2.0-test6` link above directly, or the full list of releases: <https://github.com/b-air/CYD32/releases>.
+- Release page: <https://github.com/b-air/CYD32/releases/tag/v0.2.0-test7>
+- **Public repository:** the release page and the downloads open without signing in to GitHub.
+- There is no "Latest" release: all CYD32 builds so far are pre-releases. Open the `v0.2.0-test7` link above directly, or the full list of releases: <https://github.com/b-air/CYD32/releases>.
 
-> ⚠️ **HARDWARE TEST STATUS.** `v0.2.0-test6` is a preview test build, **not tested on hardware yet** (neither board). Follow these steps to test it, and expect problems.
+> ⚠️ **HARDWARE TEST STATUS.** `v0.2.0-test7` is a preview test build, **not tested on hardware yet** (neither board). Follow these steps to test it, and expect problems.
 
-> ⚠️ **UNSIGNED IMAGES.** CYD32 firmware images are **not signed**, by design. `v0.2.0-test6` is for the **USB install only**. OTA (section 4) is **unsigned, LAN-only, for my own devices**; it needs a build that includes the LAN update session (built from `main` after `v0.2.0-test6`), installed over USB first.
+> ⚠️ **UNSIGNED IMAGES.** CYD32 firmware images are **not signed**, by design. `v0.2.0-test7` is the first release that includes the LAN update session: install it **over USB first** (section 2 or 3, or the one-file update below), not with the OTA of an earlier build. OTA (section 4) is **unsigned, LAN-only, for my own devices**.
 
-> ℹ️ **WHAT `v0.2.0-test6` CHANGES** (full list: [`CHANGELOG.md`](../CHANGELOG.md); screens and keys: [`NAVIGATION.md`](NAVIGATION.md)).
-> - **StopWatch Wi-Fi start-up fixed** (it stayed off on `v0.2.0-test5`, `W!`). **ABOUT** now shows the Wi-Fi status and free RAM on both boards.
-> - Tabs **SONAR / DASH / CREA / MENU**; menu with 6 entries: SONAR, COUNTERS, WARDRIVE, CREATURE, BEEP, OTA.
-> - 7 sonar modes (swipe on the scope), a dashboard with one view at a time, a proximity beep (CYD: needs a small speaker on the **SPEAK** connector), a larger creature with **PET** and **FEED**.
+> ℹ️ **WHAT `v0.2.0-test7` CHANGES** since `v0.2.0-test6` (firmware commits #26, #28, #29, #30; screens and keys: [`NAVIGATION.md`](NAVIGATION.md)).
+> - **Unsigned, LAN-only, gesture-gated OTA** on both boards (section 4), with the Wi-Fi network set once over USB (section 5). The signed-OTA path is removed; the boot screen no longer shows the unsigned-update hint.
+> - **CYD:** the sonar is drawn as an oval and the CREA screen is restacked.
+> - **StopWatch:** the round sonar uses a 196 px rim; on CREA, short **A** toggles the focus between PET and FEED and short **B** confirms it.
+> - Bootloader, partition table and `boot_app0` are unchanged (see below).
 
-## Already on `v0.2.0-test5`? Update with one file
+## Already on `v0.2.0-test6`? Update with one file
 
-The bootloader, partition table and `boot_app0` files of `v0.2.0-test6` are **byte-identical** to those of `v0.2.0-test5` for both boards (same SHA-256, checked file by file). Only the application changes, so a board that runs `v0.2.0-test5` (installed over USB with this guide) needs **one file**:
+The bootloader, partition table and `boot_app0` files of `v0.2.0-test7` are **byte-identical** to those of `v0.2.0-test6` for both boards (same SHA-256 in both `SHA256SUMS`, checked file by file). Only the application changes, so a board that runs `v0.2.0-test6` (installed over USB with this guide) needs **one file**:
 
-| Board | File (direct link, sign in first) | Size | SHA-256 | Address |
+| Board | File (direct link) | Size | SHA-256 | Address |
 |---|---|---|---|---|
-| CYD | [firmware-cyd.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test6/firmware-cyd.bin) | 1,633,872 bytes | `9c528f006a57f094d5de708a91558fea0fe16e89b14dbd16b80c64d7c0cb3734` | `0x10000` |
-| StopWatch | [firmware-m5stack-stopwatch.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test6/firmware-m5stack-stopwatch.bin) | 1,740,544 bytes | `be186d7d7c4b9694d8b941ee7b02dd2e8e52dae651d81c5db26913a951f7cd27` | `0x10000` |
+| CYD | [firmware-cyd.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test7/firmware-cyd.bin) | 1,623,680 bytes | `99fcdcf6f3fa38e537937e66ace6cda04954137f0b33d7639485940b34820cff` | `0x10000` |
+| StopWatch | [firmware-m5stack-stopwatch.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test7/firmware-m5stack-stopwatch.bin) | 1,729,872 bytes | `d98b2490347496e61d1c95319b501c66a58a6e351464443d5a1166b4d566357e` | `0x10000` |
 
-1. On a computer, in Chrome or Edge, sign in to GitHub and download the one file for your board (link above, or **Assets** on the release page).
+1. On a computer, in Chrome or Edge, download the one file for your board (link above, or **Assets** on the release page).
 2. Open <https://espressif.github.io/esptool-js/>, connect the board as in section 2.3 (CYD) or 3.3 (StopWatch: download mode first), steps 1 to 7.
 3. Keep **one row only**: Flash Address **`0x10000`**, file `firmware-cyd.bin` or `firmware-m5stack-stopwatch.bin`. Remove any other row.
 4. Flash settings: CYD `dio` / `40m` / `4MB`; StopWatch `dio` / `80m` / `16MB`. **Do not tick Erase all.**
 5. Click **Program**. Success: one row at 100 %, `Hash of data verified.` once, then `Leaving...`.
-6. Restart the board (CYD: EN/RST; StopWatch: one click on the power button). Open **MENU → COUNTERS → ABOUT**: it must show `Version  v0.2.0-test6` and `Commit   8bb5917118a2`.
+6. Restart the board (CYD: EN/RST; StopWatch: one click on the power button). Open **MENU → COUNTERS → ABOUT**: it must show `Version  v0.2.0-test7` and `Commit   b834095c04fd`.
 
-If ABOUT still shows an older version, or the board does not start, do the full first install (section 2 or 3) with **Erase all** ticked. This one-file path is only for a board already on `v0.2.0-test5` installed over USB; for a first install, for any other starting point, or when troubleshooting, use the full four-file install.
+If ABOUT still shows an older version, or the board does not start, do the full first install (section 2 or 3) with **Erase all** ticked. This one-file path is only for a board already on `v0.2.0-test6` installed over USB; for a first install, for any other starting point, or when troubleshooting, use the full four-file install.
 
 This guide explains, for each device:
 
 1. how to download the files and check them,
 2. how to do the **first install over USB from a computer, using only a web browser** (no command line),
-3. how to install **later updates over the local network from a computer** (unsigned, LAN-only OTA, builds after `v0.2.0-test6`).
+3. how to install **later updates over the local network from a computer** (unsigned, LAN-only OTA, from `v0.2.0-test7`).
 
 ---
 
@@ -47,8 +48,8 @@ This guide explains, for each device:
 
 ### 0.1 Links and access
 
-- Release page: <https://github.com/b-air/CYD32/releases/tag/v0.2.0-test6>
-- The firmware repository is **private**. Every `github.com/b-air/CYD32/...` link in this guide only works when you are **signed in to GitHub with an account that has access** to the repository. Otherwise GitHub shows **404 – Not Found**, even though the file exists.
+- Release page: <https://github.com/b-air/CYD32/releases/tag/v0.2.0-test7>
+- The firmware repository is **public**: every `github.com/b-air/CYD32/...` link in this guide opens without signing in to GitHub.
 - Web flasher (official Espressif tool): <https://espressif.github.io/esptool-js/>
 
 ### 0.2 Which file is used for what
@@ -56,10 +57,10 @@ This guide explains, for each device:
 | Use | CYD32 (ESP32-2432S028) | M5Stack StopWatch (C152) |
 |---|---|---|
 | First install over USB (4 files, all required) | `bootloader-cyd.bin`, `partitions-cyd.bin`, `boot_app0-cyd.bin`, `firmware-cyd.bin` | `bootloader-m5stack-stopwatch.bin`, `partitions-m5stack-stopwatch.bin`, `boot_app0-m5stack-stopwatch.bin`, `firmware-m5stack-stopwatch.bin` |
-| Update from `v0.2.0-test5` over USB (1 file, see the top of this guide) | `firmware-cyd.bin` at `0x10000` | `firmware-m5stack-stopwatch.bin` at `0x10000` |
-| Later updates over the local network (OTA, from a computer, section 4) | not in `v0.2.0-test6` (USB only); later builds: `firmware-cyd.bin` | not in `v0.2.0-test6` (USB only); later builds: `firmware-m5stack-stopwatch.bin` |
+| Update from `v0.2.0-test6` over USB (1 file, see the top of this guide) | `firmware-cyd.bin` at `0x10000` | `firmware-m5stack-stopwatch.bin` at `0x10000` |
+| Later updates over the local network (OTA, from a computer, section 4) | `firmware-cyd.bin`, once `v0.2.0-test7` (or later) runs, installed over USB | `firmware-m5stack-stopwatch.bin`, once `v0.2.0-test7` (or later) runs, installed over USB |
 
-- **No signed files, by design.** The same `firmware-*.bin` is used for the USB install and, on builds after `v0.2.0-test6`, for the unsigned LAN OTA (section 4). The SHA-256 values in this guide come from the release `SHA256SUMS` and match GitHub's own checksums.
+- **No signed files, by design.** The same `firmware-*.bin` is used for the USB install and, from `v0.2.0-test7`, for the unsigned LAN OTA (section 4). The SHA-256 values in this guide come from the release `SHA256SUMS` and match GitHub's own checksums.
 - **There is no merged image.** The release has no single "merged" `.bin`, for either device. Earlier versions of this guide said the StopWatch's first install used "a merged image at `0x0`", but no such file is produced by the release workflow. You flash the **four separate files** at the offsets given below. Writing those four files is the same as writing a merged image.
 - Never use a file made for the other device.
 
@@ -71,7 +72,7 @@ This guide explains, for each device:
   - CYD: its USB-to-serial chip is a **CH340** (some batches use a **CP210x**). Windows and older macOS may need the driver: CH340 <https://learn.sparkfun.com/tutorials/how-to-install-ch340-drivers/all>; for a CP210x, the Silicon Labs CP210x USB to UART VCP driver (from the chip maker, Silicon Labs). Linux has both drivers built in.
   - StopWatch: none. The ESP32-S3 has a built-in USB port that every current OS recognises.
 - **The 4 first-install files** for your device, downloaded to the computer (section 1).
-- For later OTA updates (builds after `v0.2.0-test6`): a computer on the same Wi-Fi network as the device, with `curl` and `sha256sum` (macOS: `shasum -a 256`), and the network name and WPA2 passphrase (section 5).
+- For later OTA updates (from `v0.2.0-test7`): a computer on the same Wi-Fi network as the device, with `curl` and `sha256sum` (macOS: `shasum -a 256`), and the network name and WPA2 passphrase (section 5).
 
 ### 0.4 Flash settings at a glance (verified)
 
@@ -95,11 +96,11 @@ The flasher only writes Flash Mode, Frequency and Size into the file at the **bo
 
 ### 1.1 Download
 
-Sign in to GitHub in your browser first. Then open the release page and download the files in the **Assets** section, or use the direct links in sections 2.1 and 3.1. All files from the same release go together. Do not mix them with files from another release.
+Open the release page and download the files in the **Assets** section, or use the direct links in sections 2.1 and 3.1. All files from the same release go together. Do not mix them with files from another release.
 
 ### 1.2 Check the SHA-256 (no command line needed)
 
-The release has a `SHA256SUMS` file: <https://github.com/b-air/CYD32/releases/download/v0.2.0-test6/SHA256SUMS>. It lists every file in this guide (the eight `.bin` files, the source archive and the SBOM). Use the values in sections 2.1 and 3.1, or check against that file.
+The release has a `SHA256SUMS` file: <https://github.com/b-air/CYD32/releases/download/v0.2.0-test7/SHA256SUMS>. It lists every file in this guide (the eight `.bin` files, the source archive and the SBOM). Use the values in sections 2.1 and 3.1, or check against that file.
 
 **Option A – on the GitHub page (simplest).** On the release page, GitHub shows a `sha256:` checksum next to each asset in **Assets**. GitHub computes it when the file is uploaded. Check that it matches the value in the tables in sections 2.1 and 3.1 (every row comes from the release `SHA256SUMS`; all were checked against GitHub's own checksums). This proves that the file on GitHub is the one the release built. It does not check the copy on your computer.
 
@@ -108,10 +109,10 @@ The release has a `SHA256SUMS` file: <https://github.com/b-air/CYD32/releases/do
 - Windows: open PowerShell in the download folder and run `Get-FileHash firmware-cyd.bin` (SHA-256 is the default).
 - Compare the result with the tables in sections 2.1 and 3.1.
 
-**Option C – command line (Linux or macOS).** `gh` must be signed in with an account that can read `b-air/CYD32` (check with `gh auth status`). Run as a normal user:
+**Option C – command line (Linux or macOS).** `gh` must be signed in to GitHub (check with `gh auth status`). Run as a normal user:
 ```bash
 mkdir -p ~/cyd32-check && cd ~/cyd32-check
-gh release download v0.2.0-test6 -R b-air/CYD32 -p '*.bin' -p SHA256SUMS --clobber
+gh release download v0.2.0-test7 -R b-air/CYD32 -p '*.bin' -p SHA256SUMS --clobber
 grep '\.bin$' SHA256SUMS | sha256sum -c
 ```
 Every line of the `sha256sum -c` output must end in `OK`. The `grep` keeps only the `.bin` lines, because `SHA256SUMS` also lists the source archive and the SBOM, which this command does not download. If one of the eight `.bin` files is missing, the check fails. This checks the files downloaded into `~/cyd32-check`. On macOS, use `shasum -a 256 -c` instead of `sha256sum -c`.
@@ -130,12 +131,12 @@ Enter these exact four rows in the web flasher. The offsets were checked against
 
 | Flash Address | File (direct link) | Size (bytes) | SHA-256 |
 |---|---|---|---|
-| `0x1000` | [bootloader-cyd.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test6/bootloader-cyd.bin) | 17,536 | `3d234a7471f67b013686dabd4dee7c1fa915c9928463616a94bc9297acf1abf8` |
-| `0x8000` | [partitions-cyd.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test6/partitions-cyd.bin) | 3,072 | `82e1bb3fd187861bda39b46fd9a9e76fd90037e4cc21b8fecf6fa9db3fe286e6` |
-| `0xe000` | [boot_app0-cyd.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test6/boot_app0-cyd.bin) | 8,192 | `f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0` |
-| `0x10000` | [firmware-cyd.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test6/firmware-cyd.bin) | 1,633,872 | `9c528f006a57f094d5de708a91558fea0fe16e89b14dbd16b80c64d7c0cb3734` |
+| `0x1000` | [bootloader-cyd.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test7/bootloader-cyd.bin) | 17,536 | `3d234a7471f67b013686dabd4dee7c1fa915c9928463616a94bc9297acf1abf8` |
+| `0x8000` | [partitions-cyd.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test7/partitions-cyd.bin) | 3,072 | `82e1bb3fd187861bda39b46fd9a9e76fd90037e4cc21b8fecf6fa9db3fe286e6` |
+| `0xe000` | [boot_app0-cyd.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test7/boot_app0-cyd.bin) | 8,192 | `f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0` |
+| `0x10000` | [firmware-cyd.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test7/firmware-cyd.bin) | 1,623,680 | `99fcdcf6f3fa38e537937e66ace6cda04954137f0b33d7639485940b34820cff` |
 
-For later OTA updates: `v0.2.0-test6` has no LAN OTA (USB only). From later builds, the same `firmware-<board>.bin` is uploaded over the local network (section 4).
+For later OTA updates: from `v0.2.0-test7`, once it runs (installed over USB), the same `firmware-<board>.bin` is uploaded over the local network (section 4).
 
 Important: on the CYD (ESP32) the bootloader goes at **`0x1000`**, not `0x0`. Set the flasher's **Flash Mode `dio`**, **Flash Frequency `40m`** and **Flash Size `4MB`** (verified in the image headers, see 0.4).
 
@@ -200,17 +201,17 @@ Every step is one screen or one field of <https://espressif.github.io/esptool-js
 
 ### 2.4 How to know it worked (CYD)
 
-- Boot screen (green phosphor radar): the **CYD32** logo and the **PASSIVE RF SONAR** title over a rotating sweep, **DEFENSIVE SONAR** under them, a progress bar, **BLE OK / WIFI OK / RID OK** (`v0.2.0-test6` also shows the hint **Hold BOOT 3 s: unsigned update**; later builds drop it), **BOOT / SELF-TEST** and **% / LOAD** in the top corners and the version in the bottom-left corner. A thin scanline walks down the screen and the titles jump by 2-3 px every few seconds: this is intended.
+- Boot screen (green phosphor radar): the **CYD32** logo and the **PASSIVE RF SONAR** title over a rotating sweep, **DEFENSIVE SONAR** under them, a progress bar, **BLE OK / WIFI OK / RID OK** (`v0.2.0-test6` also showed the hint **Hold BOOT 3 s: unsigned update**; `v0.2.0-test7` no longer shows it), **BOOT / SELF-TEST** and **% / LOAD** in the top corners and the version in the bottom-left corner. A thin scanline walks down the screen and the titles jump by 2-3 px every few seconds: this is intended.
   (`v0.2.0-test2` showed **CYD32**, then **passive RF sonar - v0.2.0-test2**.)
 - After about 3 seconds, the first screen is the **SONAR**. The 4 tabs **SONAR / DASH / CREA / MENU** are at the bottom. The creature (**CREA**) starts as an egg, hatches at the first device, then grows with the number of distinct radio sources.
 - The header reads **`CYD32 W0012 B0034 R0000`** (Wi-Fi, BLE and Remote ID contacts seen in the last 60 s). **`W!`** in red instead of the Wi-Fi count means that the Wi-Fi scanner failed to start; BLE keeps working. Report the `wifi:` and `scanner:` lines of the serial console (2.5) if you see it.
 - Touch: tap a tab at the left and at the right edge of the screen. The tab under your finger must open (`v0.2.0-test2` mirrored the X axis: a tap on the left opened the tab on the right).
 - Tap the **MENU** tab → **COUNTERS**, then the **ABOUT** button on that screen. You should see:
-  - `Version  v0.2.0-test6`
-  - `Commit   8bb5917118a2`
+  - `Version  v0.2.0-test7`
+  - `Commit   b834095c04fd`
+  - `Licence  AGPL-3.0-only`
   - `Target   cyd`
-  - `Status   Official` (*expected according to the code for this release build; to be confirmed on the device*)
-  - `Key      b25ade7e4885efd1`
+  - `OTA      unsigned, LAN only`
   - a **WiFi** line: `OK` (or `ERR`, the error code and the failing step) and a **RAM** line. Send a photo of this screen with any report.
 - About 8 seconds after start-up the firmware runs a self-test. The first USB install is not affected by rollback; rollback applies only to OTA updates (section 4).
 - A **black screen with the backlight on** was the `v0.2.0-test1` bug, fixed since `v0.2.0-test2`. If it happens, open the serial console (2.5) and note the last line.
@@ -244,7 +245,7 @@ entry 0x400805e4
 
 - Since **`v0.2.0-test4`**, each start-up step prints a line before and after it (`[boot  <ms>]` is the time since start, in ms):
   ```text
-  [boot  <ms>] CYD32 v0.2.0-test6 (8bb5917118a2) target=cyd
+  [boot  <ms>] CYD32 v0.2.0-test7 (b834095c04fd) target=cyd
   [boot  <ms>] heap free=<bytes>
   [boot  <ms>] privacy ...
   [boot  <ms>] privacy ok
@@ -252,7 +253,7 @@ entry 0x400805e4
   [boot  <ms>] detections ok
   [boot  <ms>] creature ...
   [boot  <ms>] creature ok
-  [boot  <ms>] ota_wifi ...      (fw_status on v0.2.0-test6)
+  [boot  <ms>] ota_wifi ...
   [boot  <ms>] ota_wifi ok
   [boot  <ms>] hw ...
   [boot  <ms>] tft.init (ILI9341 HSPI, XPT2046 VSPI) ...
@@ -301,12 +302,12 @@ ESP32-S3R8, 16 MB flash, 8 MB PSRAM, 466×466 round AMOLED, two buttons: **KEYA*
 
 | Flash Address | File (direct link) | Size (bytes) | SHA-256 |
 |---|---|---|---|
-| `0x0` | [bootloader-m5stack-stopwatch.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test6/bootloader-m5stack-stopwatch.bin) | 15,104 | `2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363` |
-| `0x8000` | [partitions-m5stack-stopwatch.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test6/partitions-m5stack-stopwatch.bin) | 3,072 | `ba8fee9c82f9d2fde118ca4b56ebd577e6c608f0a8cc64952e4dd3603f006290` |
-| `0xe000` | [boot_app0-m5stack-stopwatch.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test6/boot_app0-m5stack-stopwatch.bin) | 8,192 | `f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0` |
-| `0x10000` | [firmware-m5stack-stopwatch.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test6/firmware-m5stack-stopwatch.bin) | 1,740,544 | `be186d7d7c4b9694d8b941ee7b02dd2e8e52dae651d81c5db26913a951f7cd27` |
+| `0x0` | [bootloader-m5stack-stopwatch.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test7/bootloader-m5stack-stopwatch.bin) | 15,104 | `2a71d69b471e20c2bac7fb469f3c6a807b3ebee780e348e5889db0da849ca363` |
+| `0x8000` | [partitions-m5stack-stopwatch.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test7/partitions-m5stack-stopwatch.bin) | 3,072 | `ba8fee9c82f9d2fde118ca4b56ebd577e6c608f0a8cc64952e4dd3603f006290` |
+| `0xe000` | [boot_app0-m5stack-stopwatch.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test7/boot_app0-m5stack-stopwatch.bin) | 8,192 | `f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0` |
+| `0x10000` | [firmware-m5stack-stopwatch.bin](https://github.com/b-air/CYD32/releases/download/v0.2.0-test7/firmware-m5stack-stopwatch.bin) | 1,729,872 | `d98b2490347496e61d1c95319b501c66a58a6e351464443d5a1166b4d566357e` |
 
-For later OTA updates: `v0.2.0-test6` has no LAN OTA (USB only). From later builds, the same `firmware-<board>.bin` is uploaded over the local network (section 4).
+For later OTA updates: from `v0.2.0-test7`, once it runs (installed over USB), the same `firmware-<board>.bin` is uploaded over the local network (section 4).
 
 Important: on the StopWatch (ESP32-S3) the bootloader goes at **`0x0`**, not `0x1000`. All the other offsets are the same as on the CYD. Set **Flash Mode `dio`**, **Flash Frequency `80m`** and **Flash Size `16MB`** (verified in the image headers, see 0.4). (`boot_app0` is the same file for both boards; both copies have the same SHA-256.)
 
@@ -374,17 +375,17 @@ Every step is one screen or one field of <https://espressif.github.io/esptool-js
 
 ### 3.4 How to know it worked (StopWatch)
 
-- Round boot screen (green phosphor radar on a pure black background): the **M5Stack** logo and the **PASSIVE RF SONAR** title over a rotating sweep, **DEFENSIVE SONAR**, **STOPWATCH**, **BLE OK / WIFI OK / RID OK**, **LOAD xx%** with a progress arc on the rim and the version (`v0.2.0-test6` also shows the hint **Hold KEYA 3 s: unsigned update**; later builds drop it). The scanline and the short title jumps are intended.
+- Round boot screen (green phosphor radar on a pure black background): the **M5Stack** logo and the **PASSIVE RF SONAR** title over a rotating sweep, **DEFENSIVE SONAR**, **STOPWATCH**, **BLE OK / WIFI OK / RID OK**, **LOAD xx%** with a progress arc on the rim and the version (`v0.2.0-test6` also showed the hint **Hold KEYA 3 s: unsigned update**; `v0.2.0-test7` no longer shows it). The scanline and the short title jumps are intended.
 - Then the **SONAR** screen. The curved 4-tab band (**SONAR / DASH / CREA / MENU**) is on every screen. The creature (**CREA**) starts as an egg, hatches at the first device, then grows with the number of distinct radio sources. All screens are phosphor green (not blue or violet); only drones are yellow. The outer bearing ring sits close to the glass edge. Text is larger than in `v0.2.0-test3`.
 - **2.4G** next to the battery means Wi-Fi is scanning. **`W!`** in red instead means that the Wi-Fi scanner failed to start (`v0.2.0-test5` had this problem; `v0.2.0-test6` contains the fix and retries every 30 s); BLE keeps working. Report the ABOUT screen and the `wifi:`, `heap` and `scanner:` lines of the serial console (3.5).
 - In `v0.2.0-test2` the StopWatch screen stayed **black**; that was fixed in `v0.2.0-test3`. If the first frame is not drawn within 5 s, the console prints `first frame NOT done after 5 s` with the free memory (3.5).
 - On `v0.2.0-test3` phosphor green came out blue or violet and the menu disc was pale yellow; `v0.2.0-test4` contains the byte-order fix. The **A NEXT** hint sits at about 310° and **B SELECT** at about 050°, each pointing at its physical button (not at 9 and 3 o'clock).
 - To open the menu: tap **MENU** on the rim, or **hold KEYA and KEYB together for about 1 second** (800 ms in the code). A menu sector opens when you **lift your finger** on it (outlined sectors with readable labels). Tap the **COUNTERS** wedge, then tap **ABOUT** in the centre or press **KEYB** to open **ABOUT**. You should see:
-  - `Version  v0.2.0-test6`
-  - `Commit   8bb5917118a2`
-  - `Target   m5stack-stopwatch`
-  - `Status   Official` (*expected, to be confirmed*)
-  - `Key      b25ade7e4885efd1`
+  - `Version v0.2.0-test7`
+  - `Commit b834095c04fd`
+  - `Licence AGPL-3.0-only`
+  - `Target m5stack-stopwatch`
+  - `OTA unsigned, LAN only`
   - `WIFI OK #1` (or `WIFI ERR ...` with the error name) and a `RAM` line.
 
 ### 3.5 Serial console (USB, 115200 in the flasher)
@@ -414,7 +415,7 @@ entry 0x403c98d0
 
 ## 4. Later updates over the local network (OTA) — both devices
 
-> **Unsigned, LAN-only, for my own devices.** Not available in `v0.2.0-test6`: it needs a build that includes the LAN update session (built from `main` after `v0.2.0-test6`), installed **over USB first** (section 2 or 3). The device does not check who built an image: anyone who can touch it, open a session and read its token can install any firmware while the session is open. Use it only on your own devices and on a network you trust.
+> **Unsigned, LAN-only, for my own devices.** Available from `v0.2.0-test7` (not in `v0.2.0-test6`). Install `v0.2.0-test7` **over USB first** (section 2 or 3, or the one-file update at the top), not with the OTA of an earlier build. The device does not check who built an image: anyone who can touch it, open a session and read its token can install any firmware while the session is open. Use it only on your own devices and on a network you trust.
 
 Use the normal `firmware-<board>.bin` of the device (`firmware-cyd.bin` or `firmware-m5stack-stopwatch.bin`), never the bootloader, partitions or boot_app0 files. Check its SHA-256 against the release `SHA256SUMS` first.
 
@@ -495,7 +496,7 @@ ota-wifi show
 
 | What you see | Meaning / what to do |
 |---|---|
-| A GitHub link shows **404** | You are not signed in, or your account has no access to the private repo. |
+| A GitHub link shows **404** | The repository is public, so no sign-in is needed: check the tag (`v0.2.0-test7`) and the file name in the link. |
 | The flasher says Safari is not supported / nothing happens on the iPhone | Use Chrome or Edge on a computer (Web Serial). |
 | No port in the browser list | Charge-only cable: try another one. **CYD:** install the CH340 (or CP210x) driver (0.3). **StopWatch:** not in download mode, so hold the power button until the green LED blinks (3.2). Close any other program that uses the serial port (Arduino IDE, PlatformIO monitor, another browser tab). |
 | **Connect** fails or times out | **CYD:** manual download mode: hold **BOOT**, press and release **EN/RST**, release **BOOT**, reload the page, connect again; then retry at `115200` baud. **StopWatch:** repeat the download-mode step (3.2). |
@@ -526,17 +527,19 @@ ota-wifi show
 
 - **USB always works.** CYD32 burns no eFuse and uses no Secure Boot and no flash encryption, so you can always reinstall over USB (section 2 or 3).
 - The web flasher does **not** check which board a file is for. Only the OTA path checks the board. Check the file names carefully before clicking **Program**.
-- **Things not confirmed on this build:** the whole `v0.2.0-test6` firmware on both boards (not hardware-tested yet), including the StopWatch Wi-Fi fix and the proximity beep. Also still to confirm: the LAN OTA session end to end with rollback (builds after `v0.2.0-test6`).
+- **Things not confirmed on this build:** the whole `v0.2.0-test7` firmware on both boards (not hardware-tested yet), including the LAN OTA session end to end with rollback. The `v0.2.0-test6` StopWatch Wi-Fi fix and proximity beep are not hardware-tested either.
 
 ## Sources
 
 - Firmware repository `b-air/CYD32` at `8bb5917` (`v0.2.0-test6`): `platformio.ini`, `partitions.csv`, `partitions_stopwatch.csv`, `.github/workflows/release.yml`, `docs/RELEASING.md`, `README.md`, `src/main.cpp`, `src/ota_portal.cpp`, `src/ota_sig.cpp`, `src/fw_status.cpp`, `src/ui.cpp`, `src/ui_round.cpp`, `src/hw.cpp`, `src/hw_stopwatch.cpp`, `include/ui_layout_cyd.h`, `include/ui_layout_round.h`, `scripts/pio_pre_build.py`.
 - Release `v0.2.0-test6`: assets and `SHA256SUMS` (checked with `sha256sum -c SHA256SUMS`: 10 OK). Its bootloader, partitions and boot_app0 files were compared byte by byte with the `v0.2.0-test5` ones (identical, both boards). Image headers of the `firmware-*.bin` files: CYD DIO / 40m / 4MB, StopWatch DIO / 80m / 16MB.
+- Release `v0.2.0-test7` (tag on `b834095c04fdba48c2a302009b895e1014df5dee`, fw-prerelease run 46516137475): assets and `SHA256SUMS` (checked with `sha256sum -c SHA256SUMS`: 10 OK). Its bootloader, partitions and boot_app0 files were compared byte by byte with the `v0.2.0-test6` ones (identical, both boards). Image headers (`esptool image-info`, esptool 5.1.0): CYD DIO / 40m / 4MB, StopWatch DIO / 80m / 16MB. Both `firmware-*.bin` contain the strings `v0.2.0-test7` and `b834095c04fd`.
+- Firmware repository `b-air/CYD32` at `b834095` (`v0.2.0-test7`): `src/main.cpp` (boot log), `src/ui.cpp` and `src/ui_round.cpp` (ABOUT), `scripts/pio_pre_build.py` (version, 12-character commit, licence), `.github/workflows/fw-prerelease.yml`, `README.md`; commit history `8bb5917..b834095` (#26, #28, #29, #30).
 - Firmware repository `b-air/CYD32` at `5fcd3c1` (LAN OTA, sections 4 and 5): `README.md`, `src/ota_portal.cpp`, `src/ota_wifi.cpp`, `src/main.cpp`, `src/ui.cpp`, `src/ui_round.cpp`.
 - First hardware test of `v0.2.0-test1` (CYD), 18 Nov 2026: serial log and screen state.
 - Flash layout: arduino-esp32 2.0.17 `tools/platformio-build.py` (bootloader `0x1000` on ESP32 / `0x0` on ESP32-S3, partitions `0x8000`, boot_app0 `0xe000`); platform-espressif32 `builder/main.py` (application `0x10000`).
 - Web flasher: <https://espressif.github.io/esptool-js/> (page and script read on 18 Nov 2026: field names, Flash Mode/Frequency/Size options per chip, "Erase all", success messages; Flash settings are applied only to the file at the bootloader address).
-- Flash settings: `esptool image-info` (esptool 5.6.0) on the `v0.2.0-test1`, `v0.2.0-test2`, `v0.2.0-test3` and `v0.2.0-test4` `bootloader-*.bin` and `firmware-*.bin`: CYD DIO / 40m / 4MB, StopWatch DIO / 80m / 16MB. The `v0.2.0-test4` bootloader, partitions and boot_app0 files are byte-identical to `v0.2.0-test3`, the `v0.2.0-test5` ones to `v0.2.0-test4`, and the `v0.2.0-test6` ones to `v0.2.0-test5` (same SHA-256 in `SHA256SUMS`).
+- Flash settings: `esptool image-info` (esptool 5.6.0) on the `v0.2.0-test1`, `v0.2.0-test2`, `v0.2.0-test3` and `v0.2.0-test4` `bootloader-*.bin` and `firmware-*.bin`: CYD DIO / 40m / 4MB, StopWatch DIO / 80m / 16MB. The `v0.2.0-test4` bootloader, partitions and boot_app0 files are byte-identical to `v0.2.0-test3`, the `v0.2.0-test5` ones to `v0.2.0-test4`, the `v0.2.0-test6` ones to `v0.2.0-test5`, and the `v0.2.0-test7` ones to `v0.2.0-test6` (same SHA-256 in `SHA256SUMS`).
 - Hardware tests, 18 Nov 2026: `v0.2.0-test1` / `v0.2.0-test3` CYD serial log and screen state; `v0.2.0-test3` StopWatch photos (wrong colours, layout, menu and touch, fixed in `v0.2.0-test4`). 23 Nov 2026: `v0.2.0-test5` USB install on both boards; Wi-Fi did not start on the StopWatch (fixed in `v0.2.0-test6`, not yet re-tested).
 - Manual download mode (ESP32): Espressif esptool documentation, "Boot Mode Selection" (`docs.espressif.com/projects/esptool/en/latest/esp32/advanced-topics/boot-mode-selection.html`)
 - StopWatch download mode: <https://docs.m5stack.com/en/core/StopWatch>
