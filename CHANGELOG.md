@@ -4,9 +4,32 @@
 
 All builds so far are **pre-releases** for testing, with two targets each:
 `cyd` (ESP32-2432S028) and `m5stack-stopwatch` (M5Stack StopWatch, C152).
-The firmware is receive-only in every build. The repository is private: the
-release links work only when you are signed in to GitHub with access.
+The firmware is receive-only in every build. The repository is public: the
+release links work without signing in to GitHub.
 Install steps: [docs/INSTALL.md](docs/INSTALL.md).
+
+## v0.2.0-test7 — 30 Nov 2026 (commit `b834095c04fd`, #25, #26, #28–#31)
+
+Unsigned. Install over USB first; later updates can use the LAN OTA session.
+**Not tested on hardware yet.**
+
+- OTA: unsigned, LAN-only, gesture-gated session on both boards (#29). MENU >
+  OTA, hold the on-screen button 3 s; the device joins the Wi-Fi network set
+  once over USB (`ota-wifi`), shows a token and accepts an upload with its
+  SHA-256; the session closes after a successful update, Close, 5 wrong
+  tokens or 5 minutes, then the device reboots. A/B slots and rollback.
+  Replaces the signed OTA, the soft-AP and the one-shot unsigned mode; OTA
+  signing keys and scripts removed (#30).
+- CYD: the sonar is an ellipse (rx 110, ry 80); CREA drops trait ornaments,
+  uses white text and stacks PET and FEED with their captions (#28).
+- StopWatch: round sonar with rings 49 / 98 / 147 and a 196 px rim; on CREA,
+  short A toggles PET / FEED and short B confirms the focused one (#26).
+- Release workflows: firmware test pre-releases come from the fw-prerelease
+  workflow (#25); build provenance uses `actions/attest` pinned by commit
+  SHA (#31).
+- Bootloader, partitions and boot_app0 identical to `v0.2.0-test6`: a board
+  on `v0.2.0-test6` updates with the firmware file only.
+- [Release](https://github.com/b-air/CYD32/releases/tag/v0.2.0-test7)
 
 ## v0.2.0-test6 — 24 Nov 2026 (commit `8bb5917118a2`, #13)
 

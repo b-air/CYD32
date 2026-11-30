@@ -40,10 +40,11 @@ pre-releases), so use these links directly.
 - All checksums: [`SHA256SUMS`](https://github.com/b-air/CYD32/releases/download/v0.2.0-test7/SHA256SUMS).
   Version history: [CHANGELOG.md](CHANGELOG.md).
 
-## Screens (`v0.2.0-test6`)
+## Screens (captured on `v0.2.0-test6`)
 
 Host renders of the real firmware UI code (LVGL 9.2.2 on a PC, example data,
-not photos of the hardware). All of them are in
+not photos of the hardware), captured on `v0.2.0-test6`; `v0.2.0-test7`
+screens are not captured yet. All of them are in
 [`docs/screenshots/v9/firmware-host-b6/`](docs/screenshots/v9/firmware-host-b6/).
 
 | CYD | StopWatch |
@@ -248,8 +249,8 @@ source URL; scan data is never reachable over the network.
 
 ## Known TODOs
 
-- Hardware test of `v0.2.0-test6` on both boards (see the checklist in the
-  release notes): StopWatch Wi-Fi start-up fix, sonar modes, dashboard views,
+- Hardware test of `v0.2.0-test7` on both boards (not tested on hardware
+  yet): StopWatch Wi-Fi start-up fix, sonar modes, dashboard views,
   proximity beep (CYD: small speaker on SPEAK), creature PET / FEED, heap use.
 - Still to confirm on hardware: LAN OTA end to end with rollback, StopWatch
   battery reading, RAM-only wardriving, RF silence outside

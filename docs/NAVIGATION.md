@@ -1,4 +1,4 @@
-# Navigation (`v0.2.0-test6`)
+# Navigation (`v0.2.0-test7`)
 
 Both targets share one screen tree (`src/ui_common.cpp`). SONAR is the home
 screen (`ui::HOME`).
