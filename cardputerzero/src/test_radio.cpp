@@ -4,6 +4,7 @@
 // the passive BLE command bytes. No dongle and no transmit.
 #include "gps.hpp"
 #include "radio.hpp"
+#include "ble_sock.hpp"
 #include "tone.hpp"
 #include "mbedtls/sha256.h"
 #include "privacy.h"
@@ -290,6 +291,21 @@ static void test_ble() {
   CHECK(memcmp(p.bytes, exp, sizeof exp) == 0);
   const auto en = cz::le_set_scan_enable(true);
   CHECK(en.bytes[4] == 0x01);
+  const auto rst = cz::hci_reset();
+  CHECK(rst.len == 4);
+  CHECK(rst.bytes[0] == 0x01 && rst.bytes[1] == 0x03 && rst.bytes[2] == 0x0c && rst.bytes[3] == 0x00);
+  CHECK(std::string(cz::hci_arm_token(ENETDOWN, false)) == "down");
+  CHECK(std::string(cz::hci_arm_token(EBUSY, false)) == "busy");
+  CHECK(std::string(cz::hci_arm_token(EPERM, false)) == "perm");
+  CHECK(std::string(cz::hci_arm_token(EIO, true)) == "failed");
+  CHECK(std::string(cz::hci_arm_token(EIO, false)).find("write") == std::string::npos);
+  // Already-up built-in hci0 is not owned, so close must not HCIDEVDOWN it.
+  CHECK(cz::hci_down_owned(true, true, false));
+  CHECK(!cz::hci_down_owned(false, true, false));
+  CHECK(!cz::hci_down_owned(true, true, true));
+  CHECK(!cz::hci_down_owned(true, false, false));
+  CHECK(cz::hci_note_ok("hci2 down"));
+  CHECK(!cz::hci_note_ok("hci write"));
   // Not a connection command (opcode 0x200D would be 0x0d 0x20).
   CHECK(!(p.bytes[1] == 0x0d && p.bytes[2] == 0x20));
   CHECK(!(en.bytes[1] == 0x0d && en.bytes[2] == 0x20));

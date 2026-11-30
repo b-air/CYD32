@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 CYD32 contributors
 // I4 playback for the shared creature sprites. The frame format matches
-// src/ui.cpp. On the 320x170 screen the sprite sits in the left third and
-// the text sits in the right half.
+// src/ui.cpp. The sprite fills the left column. White text and the stacked
+// PET / FEED keys sit on the right. Trait overlays are not drawn.
 #include "creature_view.hpp"
 #include "cyd32_palette.h"
 #include "creature.h"
@@ -17,21 +17,24 @@ namespace {
 constexpr int kSpr = 64;
 constexpr size_t kI4 = kSpr * kSpr / 2;
 constexpr size_t kRgb = kSpr * kSpr * 3;
-// Size 4 draws about 107 px, the left third of the 320 px screen.
+// Zooms unchanged. Size 4 is about 107 px in the left column (x 0..149).
 const uint16_t kZoom[4] = {300, 344, 384, 428};
-constexpr int kPivotX = 53, kPivotY = 140;
-constexpr int kRightX = 115, kRightW = 160;
+constexpr int kPivotX = 74, kPivotY = 146;
+constexpr int kRightX = 156, kRightW = 160;
 uint8_t *pool, *i4, *draw, *rgb;
-lv_obj_t *img, *info, *toast, *parent;
+lv_obj_t *img, *name_l, *stats_l, *tr0, *tr1, *toast, *parent;
 lv_image_dsc_t dsc;
 lv_timer_t *tmr;
 const cyd32_anim_t *anim = nullptr;
 uint16_t frame = 0;
 bool happy = false, hatching = false, egg = false, react = false;
 int focus = 0;
-uint32_t toast_until = 0, egg_until = 0, pop_start = 0;
-uint8_t popping = 0;
-lv_obj_t *pet, *feed_btn;
+uint32_t toast_until = 0, egg_until = 0;
+struct Row {
+  lv_obj_t *box = nullptr, *chev = nullptr, *name = nullptr;
+  lv_obj_t *cap = nullptr, *key = nullptr, *arr = nullptr, *okcap = nullptr, *ok = nullptr;
+};
+Row pet_row, feed_row;
 
 lv_color_t C(uint16_t v) { return lv_color_make(((v >> 11) & 0x1f) << 3, ((v >> 5) & 0x3f) << 2, (v & 0x1f) << 3); }
 
@@ -90,26 +93,6 @@ void goto_frame(const cyd32_anim_t *a, uint16_t i) {
   frame = i;
   anim = a;
 }
-void blit_trait(uint8_t *dst, const cyd32_trait_t *tr, int fr, float scale) {
-  if (!tr->px || !tr->anchor || scale <= 0) return;
-  const int nw = (int)(tr->w * scale + 0.5f), nh = (int)(tr->h * scale + 0.5f);
-  if (nw < 1 || nh < 1) return;
-  const int sw = (tr->w + 1) / 2, inst = tr->inst ? tr->inst : 1;
-  for (int k = 0; k < inst; k++) {
-    const int ax = tr->anchor[fr * 4 + k * 2], ay = tr->anchor[fr * 4 + k * 2 + 1];
-    const int x0 = ax + ((int)tr->w - nw) / 2, y0 = ay + ((int)tr->h - nh) / 2;
-    for (int j = 0; j < nh; j++) for (int i = 0; i < nw; i++) {
-      const int sx = i * tr->w / nw, sy = j * tr->h / nh;
-      uint8_t v = tr->px[sy * sw + sx / 2];
-      v = (sx & 1) ? (v & 0x0f) : (v >> 4);
-      if (!v) continue;
-      const int X = x0 + i, Y = y0 + j;
-      if ((unsigned)X >= kSpr || (unsigned)Y >= kSpr) continue;
-      uint8_t *d = &dst[Y * 32 + X / 2];
-      *d = (X & 1) ? (uint8_t)((*d & 0xF0) | v) : (uint8_t)((*d & 0x0F) | (v << 4));
-    }
-  }
-}
 uint16_t zoom_now() {
   const uint8_t s = creature::size();
   return kZoom[s ? s - 1 : 0];
@@ -117,14 +100,6 @@ uint16_t zoom_now() {
 void paint() {
   if (!i4 || !rgb || !anim || !img) return;
   memcpy(draw, i4, kI4);
-  const uint8_t bits = creature::unlockedTraits();
-  const auto *spec = creature::spec();
-  if (bits && spec && creature::size() >= 2) {
-    const int nAnc = spec->adult_idle ? spec->adult_idle->n : 12;
-    const int fr = nAnc ? (int)(frame % nAnc) : 0;
-    const float sc = (popping && pop_start) ? (float)(lv_tick_get() - pop_start) / 560.f : 1.f;
-    for (int i = 0; i < 8; i++) if (bits & (1u << i)) blit_trait(draw, &spec->traits[i], fr, sc > 1 ? 1 : sc);
-  }
   uint16_t *px = (uint16_t *)rgb;
   uint8_t *al = rgb + kSpr * kSpr * 2;
   for (int y = 0; y < kSpr; y++) for (int x = 0; x < kSpr; x++) {
@@ -151,6 +126,85 @@ void paint() {
   lv_image_set_scale_x(img, (uint16_t)((uint32_t)z * sx / 256u));
   lv_image_set_scale_y(img, (uint16_t)((uint32_t)z * sy / 256u));
 }
+void dye(lv_obj_t *o, uint16_t col) {
+  if (!o) return;
+  lv_obj_set_style_text_color(o, C(col), 0);
+  lv_obj_set_style_border_color(o, C(col), 0);
+}
+void dye_tree(lv_obj_t *o, uint16_t col) {
+  dye(o, col);
+  if (!o) return;
+  const uint32_t n = lv_obj_get_child_count(o);
+  for (uint32_t i = 0; i < n; i++) dye(lv_obj_get_child(o, i), col);
+}
+lv_obj_t *lab(lv_obj_t *p, const char *t, int x, int y, const lv_font_t *font);
+lv_obj_t *keycap(lv_obj_t *p, int x, int y, const char *ch, lv_obj_t **letter) {
+  lv_obj_t *b = lv_obj_create(p);
+  lv_obj_set_pos(b, x, y);
+  lv_obj_set_size(b, 13, 12);
+  lv_obj_set_style_pad_all(b, 0, 0);
+  lv_obj_set_style_radius(b, 0, 0);
+  lv_obj_set_style_border_width(b, 1, 0);
+  lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
+  lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_t *t = lv_label_create(b);
+  lv_label_set_text(t, ch);
+  lv_obj_set_style_text_font(t, &lv_font_unscii_8, 0);
+  lv_obj_center(t);
+  if (letter) *letter = t;
+  return b;
+}
+void paint_row(Row &r, bool on) {
+  if (!r.box) return;
+  const uint16_t fg = on ? CYD32_COL_BG : CYD32_COL_CYAN;
+  lv_obj_set_style_bg_color(r.box, C(on ? CYD32_COL_AMBER : CYD32_COL_BG), 0);
+  lv_obj_set_style_bg_opa(r.box, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(r.box, on ? 0 : 1, 0);
+  lv_obj_set_style_border_color(r.box, C(CYD32_COL_CYAN), 0);
+  dye(r.chev, fg);
+  if (r.chev) {
+    if (on) lv_obj_remove_flag(r.chev, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(r.chev, LV_OBJ_FLAG_HIDDEN);
+  }
+  dye(r.name, fg);
+  dye_tree(r.cap, fg);
+  dye(r.arr, fg);
+  if (r.okcap) {
+    if (on) lv_obj_remove_flag(r.okcap, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(r.okcap, LV_OBJ_FLAG_HIDDEN);
+    dye_tree(r.okcap, fg);
+    dye(r.ok, fg);
+    if (r.ok) {
+      if (on) lv_obj_remove_flag(r.ok, LV_OBJ_FLAG_HIDDEN);
+      else lv_obj_add_flag(r.ok, LV_OBJ_FLAG_HIDDEN);
+    }
+  }
+}
+void trait_line(char *out, size_t n, const char *const *names, int from, int count) {
+  out[0] = 0;
+  const uint8_t bits = creature::unlockedTraits();
+  for (int i = 0; i < count; i++) {
+    if (!(bits & (1u << (from + i)))) continue;
+    if (out[0]) strncat(out, " ", n - strlen(out) - 1);
+    strncat(out, names[i], n - strlen(out) - 1);
+  }
+}
+Row make_row(lv_obj_t *p, int y, const char *title, const char *key, bool up) {
+  Row r;
+  r.box = lv_obj_create(p);
+  lv_obj_set_pos(r.box, kRightX, y);
+  lv_obj_set_size(r.box, kRightW, 24);
+  lv_obj_set_style_pad_all(r.box, 0, 0);
+  lv_obj_set_style_radius(r.box, 0, 0);
+  lv_obj_remove_flag(r.box, LV_OBJ_FLAG_SCROLLABLE);
+  r.chev = lab(r.box, ">", 5, 4, &lv_font_montserrat_14);
+  r.name = lab(r.box, title, 17, 4, &lv_font_montserrat_14);
+  r.cap = keycap(r.box, 97, 6, key, &r.key);
+  r.arr = lab(r.box, up ? LV_SYMBOL_UP : LV_SYMBOL_DOWN, 112, 4, &lv_font_montserrat_14);
+  r.okcap = keycap(r.box, 125, 6, "C", nullptr);
+  r.ok = lab(r.box, "OK", 139, 6, &lv_font_unscii_8);
+  return r;
+}
 void idle() {
   happy = hatching = false;
   const auto *spec = creature::spec();
@@ -176,18 +230,25 @@ void tick(lv_timer_t *) {
     goto_frame(creature::size() <= 1 ? spec->baby_happy : spec->adult_happy, 0);
   }
   if (toast && toast_until && (int32_t)(lv_tick_get() - toast_until) >= 0) { toast_until = 0; lv_label_set_text(toast, ""); }
-  if (info) {
-    char b[96], tr[40] = "";
-    const char *tn[8] = {"TRK", "AP", "HOT", "OPEN", "2.4", "5", "6", "7"};
-    const uint8_t bits = creature::unlockedTraits();
-    for (int i = 0; i < 8; i++) if (bits & (1u << i)) { if (tr[0]) strncat(tr, " ", sizeof tr - strlen(tr) - 1); strncat(tr, tn[i], sizeof tr - strlen(tr) - 1); }
-    snprintf(b, sizeof b, "%s\nsize %u  xp %lu\n3m %lu  24h %lu\n%s", creature::name(), creature::size(),
-             (unsigned long)creature::xp(), (unsigned long)creature::recentCount(), (unsigned long)creature::uniqueCount(),
-             tr[0] ? tr : (creature::hatched() ? "hatched" : "egg"));
-    lv_label_set_text(info, b);
+  if (name_l) lv_label_set_text(name_l, creature::name());
+  if (stats_l) {
+    char b[64];
+    snprintf(b, sizeof b, "size %u   xp %lu\n3m %lu   24h %lu", creature::size(),
+             (unsigned long)creature::xp(), (unsigned long)creature::recentCount(), (unsigned long)creature::uniqueCount());
+    lv_label_set_text(stats_l, b);
   }
-  if (pet) lv_obj_set_style_text_color(pet, C(focus == 0 ? CYD32_COL_AMBER : CYD32_COL_CYAN), 0);
-  if (feed_btn) lv_obj_set_style_text_color(feed_btn, C(focus == 1 ? CYD32_COL_AMBER : CYD32_COL_CYAN), 0);
+  if (tr0 && tr1) {
+    const char *a[4] = {"TRK", "AP", "HOT", "OPEN"};
+    const char *c[4] = {"2.4", "5", "6", "7"};
+    char l0[40], l1[40];
+    trait_line(l0, sizeof l0, a, 0, 4);
+    trait_line(l1, sizeof l1, c, 4, 4);
+    if (!l0[0] && !l1[0]) snprintf(l0, sizeof l0, "%s", creature::hatched() ? "hatched" : "egg");
+    lv_label_set_text(tr0, l0);
+    lv_label_set_text(tr1, l1);
+  }
+  paint_row(pet_row, focus == 0);
+  paint_row(feed_row, focus == 1);
   paint();
 }
 lv_obj_t *lab(lv_obj_t *p, const char *t, int x, int y, const lv_font_t *font) {
@@ -209,13 +270,32 @@ void crea_open(lv_obj_t *p) {
   memset(&dsc, 0, sizeof dsc);
   img = lv_image_create(p);
   lv_obj_set_pos(img, kPivotX - kSpr / 2, kPivotY - kSpr);
-  info = lab(p, "", kRightX, 18, &lv_font_montserrat_14);
-  lv_obj_set_width(info, kRightW);
-  lv_label_set_long_mode(info, LV_LABEL_LONG_WRAP);
-  pet = lab(p, "PET", kRightX, 118, &lv_font_montserrat_14);
-  feed_btn = lab(p, "FEED", kRightX + 64, 118, &lv_font_montserrat_14);
-  toast = lab(p, "", kRightX, 96, &lv_font_montserrat_14);
-  lv_obj_set_style_text_color(toast, C(CYD32_COL_AMBER), 0);
+  lv_obj_t *rule = lv_obj_create(p);
+  lv_obj_set_pos(rule, 150, 20);
+  lv_obj_set_size(rule, 1, 125);
+  lv_obj_set_style_pad_all(rule, 0, 0);
+  lv_obj_set_style_radius(rule, 0, 0);
+  lv_obj_set_style_border_width(rule, 0, 0);
+  lv_obj_set_style_bg_color(rule, C(CYD32_SONAR_G1), 0);
+  lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, 0);
+  lv_obj_remove_flag(rule, LV_OBJ_FLAG_SCROLLABLE);
+  name_l = lab(p, "", kRightX, 18, &lv_font_montserrat_14);
+  dye(name_l, CYD32_COL_WHITE);
+  stats_l = lab(p, "", kRightX, 36, &lv_font_montserrat_12);
+  lv_obj_set_width(stats_l, kRightW);
+  dye(stats_l, CYD32_COL_WHITE);
+  tr0 = lab(p, "", kRightX, 68, &lv_font_unscii_8);
+  tr1 = lab(p, "", kRightX, 78, &lv_font_unscii_8);
+  dye(tr0, CYD32_SONAR_G4);
+  dye(tr1, CYD32_SONAR_G4);
+  pet_row = make_row(p, 92, "PET", "F", true);
+  feed_row = make_row(p, 120, "FEED", "X", false);
+  toast = lab(p, "", 4, 20, &lv_font_unscii_8);
+  dye(toast, CYD32_COL_AMBER);
+  lv_obj_t *zcap = keycap(p, 262, 154, "Z", nullptr);
+  dye_tree(zcap, CYD32_SONAR_G3);
+  lv_obj_t *zlab = lab(p, "SONAR", 276, 156, &lv_font_unscii_8);
+  dye(zlab, CYD32_SONAR_G3);
   const auto *spec = creature::spec();
   egg = !creature::hatched();
   if (egg && spec && spec->hatch) { hatching = false; goto_frame(spec->hatch, 0); }
@@ -226,7 +306,9 @@ void crea_open(lv_obj_t *p) {
 void crea_close() {
   feed::stop();
   if (tmr) { lv_timer_delete(tmr); tmr = nullptr; }
-  img = info = toast = pet = feed_btn = parent = nullptr;
+  img = name_l = stats_l = tr0 = tr1 = toast = parent = nullptr;
+  pet_row = Row();
+  feed_row = Row();
   anim = nullptr;
 }
 void crea_focus(int dir) { focus = dir < 0 ? 0 : 1; }

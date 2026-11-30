@@ -137,12 +137,89 @@ lv_area_t sectorArea(const State &S, int b0, int b1, int r) {
   return a;
 }
 
+void ept(const Style &s, float rx, float ry, float brg, int32_t &x, int32_t &y) {
+  x = (int32_t)lroundf(s.cx + rx * sinD(brg));
+  y = (int32_t)lroundf(s.cy - ry * cosD(brg));
+}
+bool oval(const Style &s) { return s.rx > 0 && s.ry > 0; }
+void ellipseStroke(lv_layer_t *L, const lv_area_t &clip, int32_t ox, int32_t oy, const Style &s,
+                   float rx, float ry, int w, lv_color_t col, bool dotted) {
+  const int n = 72;
+  for (int i = 0; i < n; i++) {
+    if (dotted && (i & 1)) continue;
+    int32_t x1, y1, x2, y2;
+    ept(s, rx, ry, 360.f * i / n, x1, y1);
+    ept(s, rx, ry, 360.f * (i + 1) / n, x2, y2);
+    line(L, clip, ox + x1, oy + y1, ox + x2, oy + y2, w, col);
+  }
+}
+void drawOval(lv_layer_t *L, const lv_area_t &clip, State &S, int32_t ox, int32_t oy) {
+  const Style &s = S.s;
+  const int32_t X = ox + s.cx, Y = oy + s.cy;
+  int32_t x1, y1, x2, y2;
+  if (s.sweep && meets(clip, X - s.rx - 4, Y - s.ry - 4, X + s.rx + 4, Y + s.ry + 4)) {
+    for (int i = CYD32_SONAR_WEDGE_STEPS - 1; i >= 0; i--) {
+      const float b1 = (float)(S.sweep - i * CYD32_SONAR_WEDGE_STEP_DEG);
+      for (int t = 0; t < 3; t++) {
+        const float a0 = b1 - CYD32_SONAR_WEDGE_STEP_DEG + t * CYD32_SONAR_WEDGE_STEP_DEG / 3.f;
+        const float a1 = a0 + CYD32_SONAR_WEDGE_STEP_DEG / 3.f;
+        ept(s, (float)s.rx, (float)s.ry, a0, x1, y1);
+        ept(s, (float)s.rx, (float)s.ry, a1, x2, y2);
+        x1 += ox; y1 += oy; x2 += ox; y2 += oy;
+        lv_draw_triangle_dsc_t d;
+        lv_draw_triangle_dsc_init(&d);
+        d.bg_color = C(s.wedge[i]);
+        d.bg_opa = LV_OPA_COVER;
+        d.p[0].x = X; d.p[0].y = Y;
+        d.p[1].x = x1; d.p[1].y = y1;
+        d.p[2].x = x2; d.p[2].y = y2;
+        lv_draw_triangle(L, &d);
+      }
+    }
+  }
+  line(L, clip, X - s.rx, Y, X + s.rx, Y, 1, C(CYD32_SONAR_G1));
+  line(L, clip, X, Y - s.ry, X, Y + s.ry, 1, C(CYD32_SONAR_G1));
+  const float ringFr[3] = {0.25f, 0.5f, 0.75f};
+  for (int k = 0; k < 3; k++)
+    ellipseStroke(L, clip, ox, oy, s, s.rx * ringFr[k], s.ry * ringFr[k], 1, C(s.ringCol), k == 0);
+  ellipseStroke(L, clip, ox, oy, s, s.rx * (7.f / 60.f), s.ry * (7.f / 60.f), 1, C(s.ringCol), true);
+  ellipseStroke(L, clip, ox, oy, s, (float)s.rx, (float)s.ry, s.rimW ? s.rimW : 1, C(CYD32_SONAR_G3), false);
+  if (s.tick30) {
+    for (int b = 0; b < 360; b += CYD32_SONAR_TICK_STEP_DEG) {
+      if (s.skip0 <= s.skip1 && b >= s.skip0 && b <= s.skip1) continue;
+      const bool b30 = b % 30 == 0, b10 = b % 10 == 0;
+      const int len = b30 ? s.tick30 : b10 ? s.tick10 : s.tick5;
+      if (!len) continue;
+      const float a = b * kPi / 180.f;
+      ept(s, (float)s.rx, (float)s.ry, (float)b, x1, y1);
+      float nx = sinf(a) / (float)s.rx, ny = -cosf(a) / (float)s.ry;
+      const float nn = sqrtf(nx * nx + ny * ny);
+      if (nn > 0.f) { nx /= nn; ny /= nn; }
+      x2 = (int32_t)lroundf(x1 + nx * len);
+      y2 = (int32_t)lroundf(y1 + ny * len);
+      line(L, clip, ox + x1, oy + y1, ox + x2, oy + y2, 1,
+           C(b30 ? CYD32_SONAR_G4 : b10 ? CYD32_SONAR_G3 : CYD32_SONAR_G2));
+    }
+  }
+  if (s.sweep) {
+    ept(s, (float)s.rx, (float)s.ry, (float)S.sweep, x2, y2);
+    line(L, clip, X, Y, ox + x2, oy + y2, s.underW, C(CYD32_SONAR_G3));
+    line(L, clip, X, Y, ox + x2, oy + y2, s.lineW, C(CYD32_SONAR_G4));
+    circle(L, clip, X, Y, 2, C(CYD32_SONAR_G4));
+  }
+}
 void tick(lv_timer_t *t) {
   lv_obj_t *o = static_cast<lv_obj_t *>(lv_timer_get_user_data(t));
   State &S = *st(o);
   const int old = S.sweep;
   S.sweep = (int16_t)wrap(S.sweep + kStepDeg);
-  invalidateRel(o, sectorArea(S, old - CYD32_SONAR_WEDGE_DEG, old + kStepDeg, S.s.rim));
+  int reach = S.s.rim;
+  if (oval(S.s)) {
+    if (S.s.rx > reach) reach = S.s.rx;
+    if (S.s.ry > reach) reach = S.s.ry;
+    reach += S.s.tick30;
+  }
+  invalidateRel(o, sectorArea(S, old - CYD32_SONAR_WEDGE_DEG, old + kStepDeg, reach));
   for (int i = 0; i < S.n; i++) {
     const uint8_t l = levelOf(S, S.brg[i]);
     if (l != S.lvl[i]) { S.lvl[i] = l; invalidateRel(o, contactArea(S, i)); }
@@ -162,6 +239,9 @@ void drawCb(lv_event_t *e) {
   const int32_t ox = co.x1, oy = co.y1, X = ox + s.cx, Y = oy + s.cy;
   int32_t x1, y1, x2, y2;
 
+  if (oval(s)) {
+    drawOval(L, clip, S, ox, oy);
+  } else {
   // 1. Sweep wedge: 8 triangles, tail first.
   if (s.sweep && meets(clip, X - s.rim, Y - s.rim, X + s.rim, Y + s.rim)) {
     for (int i = CYD32_SONAR_WEDGE_STEPS - 1; i >= 0; i--) {
@@ -225,6 +305,7 @@ void drawCb(lv_event_t *e) {
     line(L, clip, X, Y, ox + x2, oy + y2, s.underW, C(CYD32_SONAR_G3));
     line(L, clip, X, Y, ox + x2, oy + y2, s.lineW, C(CYD32_SONAR_G4));
     circle(L, clip, X, Y, 2, C(CYD32_SONAR_G4));
+  }
   }
   // 5. Echoes: halo, core and two sub-circles (deterministic from the hash).
   static const uint16_t kCore[5] = {0, CYD32_SONAR_G2, CYD32_SONAR_G3, CYD32_SONAR_G4, CYD32_SONAR_G5};
@@ -310,9 +391,18 @@ int bearingOf(int dx, int dy) {
 }
 int rssiRadius(const Style &s, int dbm) {
   const int er = s.echoR ? s.echoR : 2;
-  return rssi::radius(dbm, s.rim, er * 2 + 2, s.rim - er * 2 - 2);
+  const int rim = oval(s) ? s.rx : s.rim;
+  return rssi::radius(dbm, rim, er * 2 + 2, rim - er * 2 - 2);
 }
-void placeRssi(const Style &s, int dbm, int brgDeg, int16_t &dx, int16_t &dy) { polar(rssiRadius(s, dbm), brgDeg, dx, dy); }
+void placeRssi(const Style &s, int dbm, int brgDeg, int16_t &dx, int16_t &dy) {
+  const int r = rssiRadius(s, dbm);
+  if (oval(s)) {
+    dx = (int16_t)lroundf((float)r * sinD((float)brgDeg));
+    dy = (int16_t)lroundf(-(float)r * (float)s.ry / (float)s.rx * cosD((float)brgDeg));
+    return;
+  }
+  polar(r, brgDeg, dx, dy);
+}
 
 lv_obj_t *create(lv_obj_t *parent, int x, int y, int w, int h, const Style &s) {
   lv_obj_t *o = lv_obj_create(parent);

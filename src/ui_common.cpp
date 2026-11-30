@@ -38,7 +38,7 @@ void toContact(const radar::Style &s, const det::Entry &e, uint32_t now, radar::
   for (int t = 0; t < e.trailN && c.tn < radar::kTrailPts; t++) {
     const int r = radar::rssiRadius(s, e.trail[t]);
     if (r - rNow < 3 && rNow - r < 3) continue;  // hidden under the echo anyway
-    radar::polar(r, e.bearing, c.tdx[c.tn], c.tdy[c.tn]);
+    radar::placeRssi(s, e.trail[t], e.bearing, c.tdx[c.tn], c.tdy[c.tn]);
     c.tn++;
   }
 }
