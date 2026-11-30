@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* SPDX-FileCopyrightText: 2026 CYD32 contributors */
-/* Design assets (v9 phosphor sonar), unmodified below this line. */
+/* Design assets (v9 phosphor sonar). The CYD sonar block is the oval from
+   the 29 Nov 2026 layout. The palette and the StopWatch block are unchanged. */
 /*
  * cyd32_sonar_theme.h — v9 phosphor sonar theme: palette, geometry, sweep/decay constants.
  * Targets: CYD 320x240 (ILI9341) and M5Stack StopWatch 466x466 round AMOLED (CO5300).
@@ -56,14 +57,18 @@ static const uint16_t cyd32_sonar_drone_decay_sw[4]  = { 0x5A80, 0x9460, 0xD641,
 #define CYD32_SONAR_TICK_STEP_DEG     5
 #define CYD32_SONAR_LABEL_STEP_DEG    30     /* "%03d" bearing labels */
 
-/* ---------- CYD 320x240: sonar ---------- */
+/* ---------- CYD 320x240: sonar (oval, landscape) ---------- */
 #define CYD_SONAR_CX                  160
-#define CYD_SONAR_CY                  110
-static const uint8_t cyd_sonar_ring_r[4] = { 18, 36, 54, 72 };   /* last = rim (G3) */
+#define CYD_SONAR_CY                  111    /* screen y; the scope widget starts under the header */
+#define CYD_SONAR_RX                  110
+#define CYD_SONAR_RY                  80
+/* X radii of the RSSI rings (rim * (-35 - dBm) / 60): -50, -65, -80, rim.
+   Drawn as ellipses scaled by RY/RX. Last entry is the reference rim. */
+static const uint8_t cyd_sonar_ring_r[4] = { 27, 55, 82, 110 };
 #define CYD_SONAR_TICK_LEN_5          3      /* G2 */
 #define CYD_SONAR_TICK_LEN_10         5      /* G3 */
 #define CYD_SONAR_TICK_LEN_30         8      /* G4 */
-#define CYD_SONAR_LABEL_R             88     /* unscii_8, centre of label */
+#define CYD_SONAR_LABEL_GAP           10     /* 2 px outside the 8 px ticks; skip 000/150/180/210 */
 #define CYD_SONAR_ECHO_R              2      /* core; halo = 4 */
 #define CYD_SONAR_TARGET_BOX          13     /* corner-bracket box, legs 4 px */
 #define CYD_HEADER_H                  17     /* G1 strip 0..16, G2 rule at y = 17 */

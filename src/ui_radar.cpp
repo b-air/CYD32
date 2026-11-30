@@ -62,13 +62,14 @@ void circle(lv_layer_t *L, const lv_area_t &clip, int32_t x, int32_t y, int32_t 
   const lv_area_t a = {x - r, y - r, x + r, y + r};
   lv_draw_rect(L, &d, &a);
 }
-void line(lv_layer_t *L, const lv_area_t &clip, int32_t x1, int32_t y1, int32_t x2, int32_t y2, int w, lv_color_t col) {
+void line(lv_layer_t *L, const lv_area_t &clip, int32_t x1, int32_t y1, int32_t x2, int32_t y2, int w, lv_color_t col, bool round = false) {
   if (!meets(clip, LV_MIN(x1, x2) - w, LV_MIN(y1, y2) - w, LV_MAX(x1, x2) + w, LV_MAX(y1, y2) + w)) return;
   lv_draw_line_dsc_t d;
   lv_draw_line_dsc_init(&d);
   d.color = col;
   d.width = w;
   d.p1.x = x1; d.p1.y = y1; d.p2.x = x2; d.p2.y = y2;
+  if (round) { d.round_start = 1; d.round_end = 1; }
   lv_draw_line(L, &d);
 }
 void ring(lv_layer_t *L, const lv_area_t &clip, int32_t x, int32_t y, int32_t r, int w, lv_color_t col, float a0 = 0, float a1 = 360) {
@@ -98,6 +99,41 @@ void text(lv_layer_t *L, const lv_area_t &clip, const char *t, const lv_font_t *
 void pt(const State &S, float r, float brg, int32_t &x, int32_t &y) {
   x = (int32_t)lroundf(S.s.cx + r * sinD(brg));
   y = (int32_t)lroundf(S.s.cy - r * cosD(brg));
+}
+void ept(const State &S, float rx, float ry, float brg, int32_t &x, int32_t &y) {
+  x = (int32_t)lroundf(S.s.cx + rx * sinD(brg));
+  y = (int32_t)lroundf(S.s.cy - ry * cosD(brg));
+}
+// r is a radius on the reference circle of radius rim. The same fraction
+// scales both axes, so a -65 dBm echo sits on the -65 dBm ring.
+void ellAxes(const Style &s, int r, int &ex, int &ey) {
+  ex = (int)lroundf((float)s.rx * (float)r / (float)s.rim);
+  ey = (int)lroundf((float)s.ry * (float)r / (float)s.rim);
+}
+void ellipse(lv_layer_t *L, const lv_area_t &clip, int32_t cx, int32_t cy, int rx, int ry, int w, lv_color_t col) {
+  if (rx < 1 || ry < 1 || w < 1) return;
+  if (!meets(clip, cx - rx - w, cy - ry - w, cx + rx + w, cy + ry + w)) return;
+  constexpr int kStep = 3;
+  int32_t x0 = (int32_t)lroundf(cx), y0 = (int32_t)lroundf(cy - ry);
+  for (int b = kStep; b <= 360; b += kStep) {
+    const int32_t x1 = (int32_t)lroundf(cx + rx * sinD((float)b));
+    const int32_t y1 = (int32_t)lroundf(cy - ry * cosD((float)b));
+    line(L, clip, x0, y0, x1, y1, w, col, true);
+    x0 = x1;
+    y0 = y1;
+  }
+}
+// Tick along the outward normal of the ellipse (the radial direction when rx == ry).
+void ellTick(const Style &s, float brg, int len, int32_t &x1, int32_t &y1, int32_t &x2, int32_t &y2) {
+  const float sn = sinD(brg), cs = cosD(brg);
+  const float px = s.rx * sn, py = -s.ry * cs;
+  float nx = sn / (float)s.rx, ny = -cs / (float)s.ry;
+  const float nn = hypotf(nx, ny);
+  if (nn > 0.f) { nx /= nn; ny /= nn; }
+  x1 = (int32_t)lroundf(s.cx + px);
+  y1 = (int32_t)lroundf(s.cy + py);
+  x2 = (int32_t)lroundf(s.cx + px + nx * (float)len);
+  y2 = (int32_t)lroundf(s.cy + py + ny * (float)len);
 }
 
 // Contact bounding box (blob, halo, label, box), relative to the widget.
@@ -239,15 +275,22 @@ void drawCb(lv_event_t *e) {
   const int32_t ox = co.x1, oy = co.y1, X = ox + s.cx, Y = oy + s.cy;
   int32_t x1, y1, x2, y2;
 
-  if (oval(s)) {
+  // Fraction-ring oval (CardputerZero). CYD sets closeR / veryCloseR and draws those radii below.
+  if (oval(s) && s.closeR == 0 && s.veryCloseR == 0) {
     drawOval(L, clip, S, ox, oy);
   } else {
   // 1. Sweep wedge: 8 triangles, tail first.
+  const bool ell = oval(s);
   if (s.sweep && meets(clip, X - s.rim, Y - s.rim, X + s.rim, Y + s.rim)) {
     for (int i = CYD32_SONAR_WEDGE_STEPS - 1; i >= 0; i--) {
       const float b1 = (float)(S.sweep - i * CYD32_SONAR_WEDGE_STEP_DEG), b0 = b1 - CYD32_SONAR_WEDGE_STEP_DEG;
-      pt(S, (float)s.rim, b0, x1, y1);
-      pt(S, (float)s.rim, b1 + 0.5f, x2, y2);
+      if (ell) {
+        ept(S, (float)s.rx, (float)s.ry, b0, x1, y1);
+        ept(S, (float)s.rx, (float)s.ry, b1 + 0.5f, x2, y2);
+      } else {
+        pt(S, (float)s.rim, b0, x1, y1);
+        pt(S, (float)s.rim, b1 + 0.5f, x2, y2);
+      }
       x1 += ox; y1 += oy; x2 += ox; y2 += oy;
       if (!meets(clip, LV_MIN(X, LV_MIN(x1, x2)), LV_MIN(Y, LV_MIN(y1, y2)), LV_MAX(X, LV_MAX(x1, x2)), LV_MAX(Y, LV_MAX(y1, y2)))) continue;
       lv_draw_triangle_dsc_t d;
@@ -262,31 +305,52 @@ void drawCb(lv_event_t *e) {
   }
   // 2. Crosshair, range rings, rim.
   if (s.crossR) {
-    line(L, clip, X - s.crossR, Y, X + s.crossR, Y, 1, C(CYD32_SONAR_G1));
-    line(L, clip, X, Y - s.crossR, X, Y + s.crossR, 1, C(CYD32_SONAR_G1));
+    if (ell) {
+      line(L, clip, X - s.rx, Y, X + s.rx, Y, 1, C(CYD32_SONAR_G1));
+      line(L, clip, X, Y - s.ry, X, Y + s.ry, 1, C(CYD32_SONAR_G1));
+    } else {
+      line(L, clip, X - s.crossR, Y, X + s.crossR, Y, 1, C(CYD32_SONAR_G1));
+      line(L, clip, X, Y - s.crossR, X, Y + s.crossR, 1, C(CYD32_SONAR_G1));
+    }
   }
-  for (int r : s.rings) if (r) ring(L, clip, X, Y, r, 1, C(s.ringCol));
+  if (ell) {
+    for (int r : s.rings) if (r) {
+      int ex, ey;
+      ellAxes(s, r, ex, ey);
+      ellipse(L, clip, X, Y, ex, ey, 1, C(s.ringCol));
+    }
+  } else {
+    for (int r : s.rings) if (r) ring(L, clip, X, Y, r, 1, C(s.ringCol));
+  }
   // Dotted CLOSE (G3) and VERY CLOSE (G4) rings: finer marking near the centre.
   const int16_t dotted[2] = {s.closeR, s.veryCloseR};
   for (int k = 0; k < 2; k++) {
     const int r = dotted[k];
-    if (r < 4 || !meets(clip, X - r - 1, Y - r - 1, X + r + 1, Y + r + 1)) continue;
+    if (r < 4) continue;
+    int ex = r, ey = r;
+    if (ell) ellAxes(s, r, ex, ey);
+    if (ex < 1 || ey < 1 || !meets(clip, X - ex - 1, Y - ey - 1, X + ex + 1, Y + ey + 1)) continue;
     const int step = r > 40 ? 6 : 12;
     for (int b = 0; b < 360; b += step) {
-      pt(S, (float)r, (float)b, x1, y1);
+      if (ell) ept(S, (float)ex, (float)ey, (float)b, x1, y1);
+      else pt(S, (float)r, (float)b, x1, y1);
       circle(L, clip, ox + x1, oy + y1, 1, C(k ? CYD32_SONAR_G4 : CYD32_SONAR_G3));
     }
   }
-  ring(L, clip, X, Y, s.rim + s.rimW / 2, s.rimW, C(CYD32_SONAR_G3));
-  // 3. Ticks, outward from the rim.
+  if (ell) ellipse(L, clip, X, Y, s.rx, s.ry, s.rimW ? s.rimW : 1, C(CYD32_SONAR_G3));
+  else ring(L, clip, X, Y, s.rim + s.rimW / 2, s.rimW, C(CYD32_SONAR_G3));
+  // 3. Ticks, outward from the rim (ellipse normal when the scope is oval).
   if (s.tick30) {
     for (int b = 0; b < 360; b += CYD32_SONAR_TICK_STEP_DEG) {
       if (s.skip0 <= s.skip1 && b >= s.skip0 && b <= s.skip1) continue;
       const bool b30 = b % 30 == 0, b10 = b % 10 == 0;
       const int len = b30 ? s.tick30 : b10 ? s.tick10 : s.tick5;
       if (!len) continue;
-      pt(S, (float)s.rim, (float)b, x1, y1);
-      pt(S, (float)(s.rim + len), (float)b, x2, y2);
+      if (ell) ellTick(s, (float)b, len, x1, y1, x2, y2);
+      else {
+        pt(S, (float)s.rim, (float)b, x1, y1);
+        pt(S, (float)(s.rim + len), (float)b, x2, y2);
+      }
       line(L, clip, ox + x1, oy + y1, ox + x2, oy + y2, 1,
            C(b30 ? CYD32_SONAR_G4 : b10 ? CYD32_SONAR_G3 : CYD32_SONAR_G2));
     }
@@ -301,7 +365,8 @@ void drawCb(lv_event_t *e) {
   }
   // 4. Sweep line over its G3 underlay, hub dot.
   if (s.sweep) {
-    pt(S, (float)s.rim, (float)S.sweep, x2, y2);
+    if (ell) ept(S, (float)s.rx, (float)s.ry, (float)S.sweep, x2, y2);
+    else pt(S, (float)s.rim, (float)S.sweep, x2, y2);
     line(L, clip, X, Y, ox + x2, oy + y2, s.underW, C(CYD32_SONAR_G3));
     line(L, clip, X, Y, ox + x2, oy + y2, s.lineW, C(CYD32_SONAR_G4));
     circle(L, clip, X, Y, 2, C(CYD32_SONAR_G4));
@@ -415,7 +480,19 @@ lv_obj_t *create(lv_obj_t *parent, int x, int y, int w, int h, const Style &s) {
   S->s = s;
   // Bearing label positions: centred at bearR, pulled inward until the far
   // corner is within bearRmax.
-  if (s.bearFont) {
+  if (s.bearFont && oval(s)) {
+    // Label centre on the ellipse (rx+gap, ry+gap), then pushed out by half
+    // the glyph box along the bearing. gap = major tick + 2 px.
+    const float gap = (float)(s.tick30 > 0 ? s.tick30 + 2 : 10);
+    const int lw = textW(s.bearFont, "000"), lh = fontH(s.bearFont);
+    for (int i = 0; i < 12; i++) {
+      const float sn = sinD(i * 30.f), cs = cosD(i * 30.f);
+      const float px = (s.rx + gap) * sn, py = -(s.ry + gap) * cs;
+      const float qx = px + sn * (lw / 2.f), qy = py - cs * (lh / 2.f);
+      S->labX[i] = (int16_t)lroundf(qx - lw / 2.f);
+      S->labY[i] = (int16_t)lroundf(qy - lh / 2.f);
+    }
+  } else if (s.bearFont) {
     const int lw = textW(s.bearFont, "000"), lh = fontH(s.bearFont);
     for (int i = 0; i < 12; i++) {
       float r = (float)s.bearR, cx = 0, cy = 0;
