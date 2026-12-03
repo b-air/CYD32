@@ -1219,7 +1219,7 @@ void refreshPresence() {
   const bool move = v.banner == presence::MOTION;
   lv_obj_set_style_text_color(presBanner, C(move ? CYD32_SONAR_G5 : CYD32_SONAR_G4), 0);
   char s[48];
-  if (!v.channel) snprintf(s, sizeof s, "pas de balise");
+  if (!v.channel) snprintf(s, sizeof s, "no beacon");
   else if (v.learnLeftS) snprintf(s, sizeof s, "CH %u   %us", (unsigned)v.channel, (unsigned)v.learnLeftS);
   else snprintf(s, sizeof s, "CH %u", (unsigned)v.channel);
   lv_label_set_text(presSub, s);
