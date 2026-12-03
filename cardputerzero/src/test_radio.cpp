@@ -342,12 +342,13 @@ static void test_ble() {
 
 static void test_ux() {
   CHECK(!cz::skim_name("HC-03"));
-  CHECK(!cz::skim_name("linvor"));
+  CHECK(cz::skim_name("linvor"));
+  CHECK(cz::skim_name("LINVOR"));
   CHECK(!cz::skim_name("AXON"));
   CHECK(!cz::skim_name("RN420"));
   CHECK(!cz::skim_name("BT04-E01"));
   CHECK(cz::skim_name("HC-05"));
-  CHECK(cz::skim_name("hc-06"));
+  CHECK(!cz::skim_name("hc-06"));
   CHECK(cz::skim_name("BT04-A"));
   CHECK(cz::skim_name("RN42"));
   CHECK(cz::skim_name("RN42-1a2b"));

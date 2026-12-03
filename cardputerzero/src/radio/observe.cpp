@@ -236,7 +236,7 @@ void ble_confidence(const uint8_t *mfg, size_t mfg_len, const uint16_t *uuids, i
 
 bool skim_name(const char *name) {
   if (!name || !name[0]) return false;
-  if (ieq(name, "HC-05") || ieq(name, "HC-06") || ieq(name, "BT04-A")) return true;
+  if (ieq(name, "HC-05") || ieq(name, "linvor") || ieq(name, "BT04-A")) return true;
   if (ieq(name, "RN42")) return true;
   const size_t n = strlen(name);
   if (n < 6 || n > 9) return false;
