@@ -359,7 +359,7 @@ void buildSonar() {
   hudBeep = stageLabel("BEEP", &lv_font_unscii_8, CYD32_SONAR_G4, LV_ALIGN_TOP_RIGHT, -5, 34);
   // Screen y 172 (under the oval). Stage origin is the header bottom.
   constexpr int kLegend = 172 - kTop;
-  stageLabel("2,4 GHz seulement", &lv_font_unscii_8, CYD32_SONAR_G4, LV_ALIGN_TOP_LEFT, 5, kLegend);
+  stageLabel("2.4 GHz only", &lv_font_unscii_8, CYD32_SONAR_G4, LV_ALIGN_TOP_LEFT, 5, kLegend);
   stageLabel("ANGLE INDICATIVE", &lv_font_unscii_8, CYD32_SONAR_G2, LV_ALIGN_TOP_LEFT, 5, kLegend + 10);
   attnLbl = stageLabel("nothing notable", &lv_font_unscii_8, CYD32_SONAR_G4, LV_ALIGN_TOP_MID, 0, 1);
   lv_obj_set_width(attnLbl, 200);
@@ -1038,7 +1038,7 @@ void refreshCounters() {
     lv_obj_set_style_text_color(listRows[i], C(i < listN && listEnt[i].kind == det::DRONE ? CYD32_COL_DRONE : CYD32_COL_WHITE), 0);
   }
   static const char *const kEmpty[uic::V_COUNT] = {"No Wi-Fi access point", "No BLE device", "No drone in range",
-                                                   "No tracker, Meta or Flock device", "", "Rien à regarder"};
+                                                   "No tracker, Meta or Flock device", "", "Nothing to look at"};
   lv_label_set_text(listEmpty, listN ? "" : kEmpty[v]);
 }
 void buildStub(const char *title, const char *what) {
@@ -1134,7 +1134,7 @@ lv_obj_t *aboutWifi = nullptr;
 void buildAbout() {
   char t[400];
   snprintf(t, sizeof t,
-           "CYD32 - passive RF sonar (receive only)\nVersion  %s\nCommit   %s\nLicence  %s\nTarget   %s\nRadio    2,4 GHz seulement\nOTA      unsigned, LAN only\n\n\n\n\nSource code:\n%s\n"
+           "CYD32 - passive RF sonar (receive only)\nVersion  %s\nCommit   %s\nLicence  %s\nTarget   %s\nRadio    2.4 GHz only\nOTA      unsigned, LAN only\n\n\n\n\nSource code:\n%s\n"
            "ABSOLUTELY NO WARRANTY. Free software:\nredistribute it under the AGPL-3.0;\nget the source at the URL above.",
            CYD32_VERSION, CYD32_COMMIT, CYD32_LICENSE, CYD32_TARGET, CYD32_SOURCE_URL);
   lv_obj_t *l = label(content, t, &lv_font_unscii_8, CYD32_COL_WHITE);
@@ -1198,7 +1198,7 @@ void buildPresence() {
   lv_obj_align(presBanner, LV_ALIGN_TOP_MID, 0, 6);
   presSub = label(content, "", &lv_font_unscii_8, CYD32_SONAR_G3);
   lv_obj_align(presSub, LV_ALIGN_TOP_MID, 0, 30);
-  lv_obj_t *band = label(content, "2,4 GHz seulement", &lv_font_unscii_8, CYD32_SONAR_G3);
+  lv_obj_t *band = label(content, "2.4 GHz only", &lv_font_unscii_8, CYD32_SONAR_G3);
   lv_obj_align(band, LV_ALIGN_TOP_MID, 0, 44);
   presRing = lv_arc_create(content);
   lv_obj_set_size(presRing, 110, 110);
@@ -1216,7 +1216,7 @@ void refreshPresence() {
   if (!presBanner) return;
   const presence::View v = presence::poll(nowMs);
   lv_label_set_text(presBanner, presence::bannerText(v.banner));
-  const bool move = v.banner == presence::MOUVEMENT;
+  const bool move = v.banner == presence::MOTION;
   lv_obj_set_style_text_color(presBanner, C(move ? CYD32_SONAR_G5 : CYD32_SONAR_G4), 0);
   char s[48];
   if (!v.channel) snprintf(s, sizeof s, "pas de balise");

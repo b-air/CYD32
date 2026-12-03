@@ -358,7 +358,7 @@ void refreshStatus() {
   if (statusBand) {
     // "W!" in red when the Wi-Fi scanner failed to start (same slot as "2.4G").
     const bool wFail = scanner::wifiFailed();
-    lv_label_set_text(statusBand, wFail ? "W!" : scanner::wifiActive() ? "2,4 GHz seulement" : "BLE");
+    lv_label_set_text(statusBand, wFail ? "W!" : scanner::wifiActive() ? "2.4 GHz only" : "BLE");
     lv_obj_set_style_text_color(statusBand, C(wFail ? COL_HIT : CYD32_SONAR_G3), 0);
   }
   if (statusBat) {
@@ -464,7 +464,7 @@ void styleChrome() {
     lv_obj_remove_flag(statusBand, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(statusBat, LV_OBJ_FLAG_HIDDEN);
   }
-  // Status ("2,4 GHz seulement" and the battery) under the title on every screen.
+  // Status ("2.4 GHz only" and the battery) under the title on every screen.
   const int sy = phosphor ? 98 : 58;
   lv_obj_align(statusBand, LV_ALIGN_TOP_MID, -36, sy);
   lv_obj_align(statusBat, LV_ALIGN_TOP_MID, 108, sy);
@@ -1806,7 +1806,7 @@ void buildAbout() {
   snprintf(t, sizeof t,
            "CYD32 passive RF sonar (RX only)\n"
            "Version %s\nCommit %s\nLicence %s\nTarget %s\n"
-           "Radio 2,4 GHz seulement\n"
+           "Radio 2.4 GHz only\n"
            "OTA unsigned, LAN only\n%s\n"
            "ABSOLUTELY NO WARRANTY.",
            CYD32_VERSION, CYD32_COMMIT, CYD32_LICENSE, CYD32_TARGET,
@@ -1936,7 +1936,7 @@ void buildPresence() {
   lv_obj_align(presBanner, LV_ALIGN_TOP_MID, 0, 118);
   presSub = label(content, "", &lv_font_montserrat_16, CYD32_SONAR_G3);
   lv_obj_align(presSub, LV_ALIGN_TOP_MID, 0, 150);
-  txt("2,4 GHz seulement", &lv_font_montserrat_14, CYD32_SONAR_G3, 178);
+  txt("2.4 GHz only", &lv_font_montserrat_14, CYD32_SONAR_G3, 178);
   presRing = lv_arc_create(content);
   lv_obj_set_size(presRing, 150, 150);
   lv_obj_align(presRing, LV_ALIGN_CENTER, 0, 20);
@@ -1953,7 +1953,7 @@ void refreshPresence() {
   if (!presBanner) return;
   const presence::View v = presence::poll(nowMs);
   lv_label_set_text(presBanner, presence::bannerText(v.banner));
-  lv_obj_set_style_text_color(presBanner, C(v.banner == presence::MOUVEMENT ? CYD32_SONAR_G5 : CYD32_SONAR_G4), 0);
+  lv_obj_set_style_text_color(presBanner, C(v.banner == presence::MOTION ? CYD32_SONAR_G5 : CYD32_SONAR_G4), 0);
   char s[48];
   if (!v.channel) snprintf(s, sizeof s, "pas de balise");
   else if (v.learnLeftS) snprintf(s, sizeof s, "CH %u   %us", (unsigned)v.channel, (unsigned)v.learnLeftS);

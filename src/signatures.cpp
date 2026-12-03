@@ -37,7 +37,6 @@ constexpr uint16_t kSppUuid = 0x1101;
 // "HC-06" and "HC-03" are model names; the HC-06 factory advertisement is
 // "linvor", and the HC-03 command set documents the default name "HC-05".
 // Those two model strings are intentionally not matched.
-const char *const kSkimName[] = {"HC-05", "linvor", "RN42", "BT04-A"};
 bool startsWithNoCase(const char *s, size_t n, const char *prefix) {
   const size_t m = strlen(prefix);
   if (n < m) return false;
@@ -48,27 +47,23 @@ template <size_t N> bool inList(uint16_t v, const uint16_t (&l)[N]) {
   for (uint16_t x : l) if (x == v) return true;
   return false;
 }
-// Token match: the needle at a boundary (start, or after a non-alphanumeric),
-// and not followed by another letter or digit. "RN42-ABCD" matches "RN42";
-// "RN420" does not.
-bool hasToken(const char *s, size_t n, const char *tok) {
-  const size_t m = strlen(tok);
-  if (!m || n < m) return false;
-  for (size_t i = 0; i + m <= n; i++) {
-    if (i && isalnum((unsigned char)s[i - 1])) continue;
-    bool ok = true;
-    for (size_t j = 0; j < m; j++) {
-      if (tolower((unsigned char)s[i + j]) != tolower((unsigned char)tok[j])) { ok = false; break; }
-    }
-    if (!ok) continue;
-    if (i + m < n && isalnum((unsigned char)s[i + m])) continue;
-    return true;
+// Exact advertised name, any case. RN42 also matches RN42- plus 1 to 4 hex
+// digits (the default RN42-ABCD form). Not a substring or token match.
+bool ieq(const char *a, const char *b) {
+  if (!a || !b) return false;
+  while (*a && *b) {
+    if (tolower((unsigned char)*a++) != tolower((unsigned char)*b++)) return false;
   }
-  return false;
+  return *a == *b;
 }
 bool skimName(const char *name, size_t n) {
-  for (const char *t : kSkimName) if (hasToken(name, n, t)) return true;
-  return false;
+  if (!name || !n) return false;
+  if (ieq(name, "HC-05") || ieq(name, "linvor") || ieq(name, "BT04-A") || ieq(name, "RN42")) return true;
+  if (n < 6 || n > 9) return false;
+  if (strncasecmp(name, "RN42-", 5) != 0) return false;
+  for (size_t i = 5; i < n; i++)
+    if (!isxdigit((unsigned char)name[i])) return false;
+  return true;
 }
 }  // namespace
 namespace sig {
@@ -101,8 +96,8 @@ uint8_t ble(const uint8_t *mfg, size_t mfgLen, const uint16_t *uuids16, int nUui
 }
 uint8_t wifi(const uint8_t mac[6], const uint8_t *ssid, int ssidLen) {
   uint8_t b = 0;
-  // OUI and the documented SSID prefixes are high confidence. The 49 shared
-  // module prefixes are not used.
+  // OUI and the documented SSID prefixes are high confidence. The FLOCK
+  // prefix list is not used.
   for (const auto &o : kFlockOui) if (mac[0] == o[0] && mac[1] == o[1] && mac[2] == o[2]) b |= FLOCK;
   if (ssid && ssidLen > 0) {
     const char *s = reinterpret_cast<const char *>(ssid);

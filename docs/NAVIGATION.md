@@ -25,7 +25,7 @@ CYD: 2 columns of buttons. ABOUT (licence, version, source, radio, Wi-Fi status,
 free RAM) is reached from the dashboard (StopWatch: the hub of the COUNTERS
 page or KEYB there; CYD: the ABOUT button at the top right of DASH).
 
-Both boards say **2,4 GHz seulement**. Beacons are noted only on channels 1–14.
+Both boards say **2.4 GHz only**. Beacons are noted only on channels 1–14.
 There is no 5 GHz or 6 GHz radio on these two targets.
 
 ## Sonar modes
@@ -138,14 +138,14 @@ there is no separate tracker or drone screen.
 MENU > PRESENCE opens its own screen. It is not a sonar mode. The radio locks
 to the strongest beacon on a 2.4 GHz channel (1–14) and reads CSI from OFDM
 frames already in the air (promiscuous, HT-LTF only). No association, no ping,
-no transmit. The banner is exactly `CALM`, `MOVEMENT` or
+no transmit. The banner is exactly `CALM`, `MOTION` or
 `NOT ENOUGH FRAMES`. About 15 seconds still learns an empty room before
 movement is called. Touch stays available (BACK, and on the StopWatch long A
 goes back). The CYD has no PSRAM: sonar and BLE stop while the screen is open,
 NimBLE is released before the small CSI summary is allocated, and the board
 does not reboot if the largest free block is already enough. The ring pulses
-on `MOVEMENT` (no speaker). The StopWatch has PSRAM but still stops the
-Bluetooth scan so the channel stays fixed; the speaker sounds on `MOVEMENT`
+on `MOTION` (no speaker). The StopWatch has PSRAM but still stops the
+Bluetooth scan so the channel stays fixed; the speaker sounds on `MOTION`
 only when BEEP is already armed.
 
 ## Creature

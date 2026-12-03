@@ -17,7 +17,7 @@ public facts only. No SquachWatch source was copied into this AGPL tree.
   reboot when the block is not big enough: the screen stays on
   "NOT ENOUGH FRAMES".
 - **OUI `B4:1E:52` and the Flock SSIDs** already listed in
-  [SIGNATURES.md](SIGNATURES.md). Nothing from the 49-prefix list was added.
+  [SIGNATURES.md](SIGNATURES.md). Nothing from the FLOCK prefix list was added.
 - **An alert queue that does not freeze the screen.** The attention line shows
   one notable contact (strongest TRK, FLOCK or Remote ID, or "nothing notable").
   When several are visible it moves on after about 4 seconds. The log keeps
@@ -31,7 +31,7 @@ public facts only. No SquachWatch source was copied into this AGPL tree.
   strongest beacon channel.
 - **AXON.** Their notes described Cradlepoint routers more than body cameras.
   No AXON badge until a reviewed list exists.
-- **The 49 Flock OUI prefixes.** Their own README says one of those prefixes
+- **The FLOCK prefix list.** Their own README says one of those prefixes
   is registered to Flock Safety. CYD32 keeps that one (`B4:1E:52`) and the
   SSIDs already documented.
 - **UUID `0xFEAA` as a tracker.** It is Eddystone. Store beacons would flood
@@ -46,7 +46,7 @@ public facts only. No SquachWatch source was copied into this AGPL tree.
 ## What this firmware does with that
 
 PRESENCE is its own screen (MENU), not another sonar mode. The banner is
-CALM, MOVEMENT, or NOT ENOUGH FRAMES. About 15 seconds still learns an
-empty room before movement is called. The CYD pulses a ring on MOVEMENT
+CALM, MOTION, or NOT ENOUGH FRAMES. About 15 seconds still learns an
+empty room before movement is called. The CYD pulses a ring on MOTION
 (no speaker). The StopWatch speaks only when BEEP is already armed, and its
 touch stays on. Both boards stop the Bluetooth scan while the channel is locked.

@@ -16,7 +16,7 @@ Install steps: [docs/INSTALL.md](docs/INSTALL.md).
 - WIFI mode and the Wi-Fi counter keep access points. Probe requests stay in
   ALL. Rotating addresses share one stable slot per kind and badge class, so
   they do not grow the creature or jump its angle.
-- Both boards say `2,4 GHz seulement`.
+- Both boards say `2.4 GHz only`.
 - CYD mode pills. On the StopWatch, short A and short B no longer change mode;
   the next mode is a touch arc. Long A is back and long B is home, on SONAR too.
 - FLOCK and TRK show high or low confidence. A beep follows low confidence only

@@ -57,11 +57,11 @@ public source says that string is what the device advertises):
 |---|---|---|
 | yes | name `HC-05` | Guangzhou HC / ITead HC-05 datasheet, `AT+NAME` default `HC-05` |
 | yes | name `linvor` | Guangzhou HC HC-06 datasheet (Mouser): factory Bluetooth name `linvor`, not `HC-06` |
-| yes | name prefix `RN42` | Microchip / Roving Networks RN42 lab manual: default name `RN42-ABCD` |
+| yes | name `RN42`, or `RN42-` plus 1 to 4 hex digits | Microchip / Roving Networks RN42 lab manual: default name `RN42-ABCD` |
 | yes | name `BT04-A` | DX-SMART DX-BT04-A datasheet: default Bluetooth name `BT04-A` |
 | yes | UUID 0x1101 | Bluetooth SIG Assigned Numbers: Serial Port, service class and profile |
 | no | name `HC-06` | The model is real; the datasheet does not advertise that string |
 | no | name `HC-03` | The model is real; the shared HC-03/05 command set documents the default name `HC-05`, not `HC-03` |
 
-UUID 0xFEAA (Eddystone) is not a tracker. The 49 shared Flock OUI prefixes are
+UUID 0xFEAA (Eddystone) is not a tracker. The FLOCK prefix list is
 not used. AXON is not a badge.

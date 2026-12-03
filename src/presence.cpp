@@ -57,8 +57,8 @@ extern "C" void cyd32PresenceCsi(void *, wifi_csi_info_t *data) {
 }
 namespace presence {
 const char *bannerText(Banner b) {
-  if (b == MOUVEMENT) return "MOVEMENT";
-  if (b == CALME) return "CALM";
+  if (b == MOTION) return "MOTION";
+  if (b == CALM) return "CALM";
   return "NOT ENOUGH FRAMES";
 }
 void stop() {
@@ -108,7 +108,7 @@ View poll(uint32_t now) {
   v.frames = frames;
   v.listening = listening;
   v.learnLeftS = 15;
-  v.banner = PEU_DE_TRAMES;
+  v.banner = FEW_FRAMES;
   if (!listening || !ws) return v;
   const uint32_t seen = lastAmpMs;
   if (!seen || frames < 8 || (uint32_t)(now - seen) > kQuietMs) return v;
@@ -123,7 +123,7 @@ View poll(uint32_t now) {
       ws->motion = 0;
     } else {
       v.learnLeftS = age >= kLearnMs ? 0 : (uint8_t)((kLearnMs - age + 999) / 1000);
-      v.banner = CALME;  // no movement call until the empty room is learned
+      v.banner = CALM;  // no movement call until the empty room is learned
       return v;
     }
   }
@@ -136,11 +136,11 @@ View poll(uint32_t now) {
   } else if (ws->motion) {
     ws->motion--;
   }
-  v.banner = ws->motion >= 3 ? MOUVEMENT : CALME;
+  v.banner = ws->motion >= 3 ? MOTION : CALM;
 #ifdef CYD32_HW_M5STACK_STOPWATCH
   // Speaker only when BEEP is already armed. The CYD has no speaker; its
   // screen pulses a ring instead.
-  if (v.banner == MOUVEMENT && beep::enabled() && (uint32_t)(now - toneMs) >= 900) {
+  if (v.banner == MOTION && beep::enabled() && (uint32_t)(now - toneMs) >= 900) {
     toneMs = now;
     hw::beepTone(beep_rules::kToneHz, beep_rules::kToneMs);
   }

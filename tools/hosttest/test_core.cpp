@@ -245,9 +245,14 @@ static void testSignatures() {
   CHECK(skim("HC-06") == 0);   // factory advertisement is "linvor", not this string
   CHECK(skim("HC-03") == 0);   // no public source puts this string on the air
   CHECK(skim("linvor") & sig::SKIM);
+  CHECK(skim("LINVOR") & sig::SKIM);
+  CHECK(skim("RN42") & sig::SKIM);
   CHECK(skim("RN42-A1B2") & sig::SKIM);
   CHECK(skim("BT04-A") & sig::SKIM);
   CHECK(skim("RN420") == 0);
+  CHECK(skim("x-linvor") == 0);
+  CHECK(skim("linvorx") == 0);
+  CHECK(skim("prefix RN42") == 0);
   const uint16_t spp = 0x1101;
   const uint8_t sppB = sig::ble(nullptr, 0, &spp, 1, nullptr);
   CHECK((sppB & sig::SKIM) && (sppB & sig::LOW_CONF));
