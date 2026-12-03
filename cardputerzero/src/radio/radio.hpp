@@ -60,6 +60,10 @@ struct AdvReport {
   bool remote_id = false;
   uint8_t traits = 0;
   uint8_t badges = 0;
+  char name[32] = {};
+  bool spp = false;  // 0x1101 already in this advertisement
+  int trk_lv = 0;    // 1 high, 2 low
+  int flock_lv = 0;
 };
 
 struct HciCmd {
@@ -138,5 +142,57 @@ struct C5Backend {
 };
 
 std::string join_cmd(const Cmd &c);
+
+// CardputerZero-only view of the shared detection table. Rotating addresses
+// reuse the first MAC of their group so the creature count and the indicative
+// angle stay put. Probe requests are marked so WIFI mode can keep access
+// points only. Nothing here transmits or switches wlan0 to monitor.
+void observe_reset();
+void canon_mac(const char *key, const uint8_t mac[6], uint8_t out[6]);
+void mark_probe(uint32_t id);
+void mark_ap(uint32_t id);
+bool is_probe(uint32_t id);
+void note_band(uint32_t id, uint16_t mhz);
+void format_radio(char *out, size_t n, bool dongle_absent, bool six_fail);
+
+// 1 = high, 2 = low, 0 = not recorded. Wi-Fi FLOCK (OUI / SSID) is high.
+// BLE FLOCK (company / name) is low. TRK is low only for UUID 0xFDAE alone.
+void note_trk(uint32_t id, bool high);
+void note_flock(uint32_t id, bool high);
+int trk_level(uint32_t id);
+int flock_level(uint32_t id);
+bool low_conf(uint32_t id, uint8_t badges);
+const char *conf_word(uint32_t id, uint8_t badge_bit);
+void ble_confidence(const uint8_t *mfg, size_t mfg_len, const uint16_t *uuids, int n_uuids,
+                    const char *name, int &trk, int &flock);
+
+// SKIM queue. Names and UUID 0x1101 only. Low confidence, never a beep.
+bool skim_name(const char *name);
+bool skim_uuid16(uint16_t uuid);
+void note_skim(uint32_t id, int8_t rssi, const char *why);
+bool is_skim(uint32_t id);
+struct SkimRow {
+  uint32_t id = 0;
+  int8_t rssi = 0;
+  char why[16] = {};
+};
+int skim_snapshot(SkimRow *out, int max);
+const char *skim_caveat();
+
+// Strongest TRK, FLOCK or RID, or "nothing notable". True when a contact is shown.
+bool attention_line(char *out, size_t n, const det::Entry *e, int count);
+
+// Key 8. A lone press keeps the short filter. A second press within 450 ms
+// opens TRK, then META, then the SKIM queue (ext == 3). SKIM is not a sonar mode.
+constexpr det::Cat kShortCat[5] = {det::CAT_ALL, det::CAT_WIFI, det::CAT_BLE, det::CAT_FLOCK, det::CAT_RID};
+constexpr int kShortN = 5;
+constexpr uint32_t kSecondPressMs = 450;
+struct FilterGesture {
+  det::Cat mode = det::CAT_ALL;
+  int ext = 0;
+  uint32_t last_ms = 0;
+  bool seen = false;
+};
+void filter_press(FilterGesture &g, int dir, uint32_t now);
 
 }  // namespace cz

@@ -7,6 +7,8 @@ void live_poll();
 void live_stop();
 void live_set_status(const std::string &s);
 const char *live_status();
+// Header radio: "dongle absent", or "2.4 n  5 n  6 n" / "6 no".
+const char *live_header_radio();
 // 0 auto, 1 dongle, 2 built-in. Wi-Fi and Bluetooth are independent.
 bool live_set_wifi_src(int which);
 bool live_set_bt_src(int which);
