@@ -32,4 +32,16 @@ struct WifiDiag {
   uint32_t freeInt, largestInt, largestDma, freePsram;
 };
 WifiDiag wifiDiag();
+// Strongest infrastructure beacon heard this boot (channel only, no address).
+// 0 when none has been heard in the last two minutes.
+uint8_t strongestBeaconChannel();
+// PRESENCE: stop channel hopping and the BLE scan so the radio can sit on one
+// channel. On the CYD (no PSRAM) NimBLE is released first, so the CSI summary
+// can be allocated from the largest free block. Does not reboot. Returns that
+// block size in bytes (internal 8-bit heap).
+uint32_t holdForPresence();
+void releasePresence();
+// Promiscuous listen on one channel, management and data frames, no transmit.
+// False when Wi-Fi never started or the channel is 0.
+bool presenceListen(uint8_t channel);
 }

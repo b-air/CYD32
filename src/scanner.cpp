@@ -35,6 +35,23 @@ constexpr uint32_t kWifiRetryMs = 30000;
 uint32_t wifiLastTry = 0;
 uint16_t wifiAttempts = 0;
 uint32_t heapFreeInt = 0, heapLargestInt = 0, heapLargestDma = 0, heapFreePsram = 0;
+bool radioHeld = false, nimbleReleased = false;
+int8_t bestBeaconRssi = -128;
+uint8_t bestBeaconCh = 0;
+uint32_t bestBeaconMs = 0;
+bool haveBeacon = false;
+
+void noteBeacon(uint8_t ch, int8_t rssi) {
+  if (ch < 1 || ch > 14) return;  // this radio is 2.4 GHz only
+  const uint32_t now = millis();
+  const bool stale = !haveBeacon || (uint32_t)(now - bestBeaconMs) > 120000;
+  if (!haveBeacon || stale || rssi >= bestBeaconRssi) {
+    bestBeaconRssi = rssi;
+    bestBeaconCh = ch;
+    bestBeaconMs = now;
+    haveBeacon = true;
+  }
+}
 
 void sampleHeap(const char *when) {
   heapFreeInt = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
@@ -136,13 +153,17 @@ void promiscCb(void *buf, wifi_promiscuous_pkt_type_t type) {
     uint16_t cap = 0;
     if (len >= 36) cap = (uint16_t)(f[34] | (f[35] << 8));
     uint8_t traits = band;
-    if (!rid && ieLen > 0) traits |= classifyWifiIes(f + 36, ieLen, cap, true);
+    if (!rid) {
+      if (ieLen > 0) traits |= classifyWifiIes(f + 36, ieLen, cap, true);
+      else traits |= det::traitBit(det::AP);  // a beacon or probe response is an access point
+    }
     // SSID (IE 0) is only matched against the badge patterns, never stored.
     const uint8_t *ssid = nullptr;
     int ssidLen = 0;
     if (ieLen >= 2 && f[36] == 0 && f[37] <= 32 && 2 + f[37] <= ieLen) { ssid = f + 38; ssidLen = f[37]; }
     uint8_t badges = sig::wifi(f + 10, ssid, ssidLen);
     if (bearing::isRandomized(f + 10)) badges |= sig::RANDOM_ADDR;
+    if (subtype == 8 && !rid) noteBeacon(ch, rssi);
     det::report(rid ? det::DRONE : det::WIFI, f + 10, rssi, ch, traits, badges);
   } else if (subtype == 4) {                   // probe request (client device)
     const int ieLen = len > 28 ? len - 24 - 4 : 0;
@@ -278,7 +299,7 @@ void begin() {
            wifiStep[0] ? wifiStep : "-", (int)bleInitOk, (int)bleStartOk);
 }
 void loop() {
-  if (stopped) return;
+  if (stopped || radioHeld) return;
   const uint32_t now = millis();
   if (!wifiReady && now - wifiLastTry >= kWifiRetryMs) {
     if (phase == BLE_PH) stopBle();
@@ -320,5 +341,56 @@ WifiDiag wifiDiag() {
   d.retryInMs = (wifiReady || stopped) ? 0 : (since >= kWifiRetryMs ? 0 : kWifiRetryMs - since);
   d.freeInt = heapFreeInt; d.largestInt = heapLargestInt; d.largestDma = heapLargestDma; d.freePsram = heapFreePsram;
   return d;
+}
+uint8_t strongestBeaconChannel() {
+  if (!haveBeacon || (uint32_t)(millis() - bestBeaconMs) > 120000) return 0;
+  return bestBeaconCh;
+}
+uint32_t holdForPresence() {
+  if (!radioHeld) {
+    radioHeld = true;
+    if (phase == BLE_PH) stopBle();
+    if (phase == WIFI_PH) stopWifi();
+    phase = OFF;
+#ifndef CYD32_HW_M5STACK_STOPWATCH
+    // CSI and NimBLE do not fit together in the CYD's internal RAM. Free the
+    // controller before the presence screen allocates its summary. The boot
+    // self-test flags stay latched. This path never reboots.
+    if (NimBLEDevice::getInitialized()) {
+      NimBLEDevice::deinit(true);
+      nimbleReleased = true;
+    }
+#endif
+  }
+  return heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+void releasePresence() {
+  if (!radioHeld && !nimbleReleased) return;
+  esp_wifi_set_csi(false);
+  esp_wifi_set_csi_rx_cb(nullptr, nullptr);
+  wifi_promiscuous_filter_t filt = {.filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT};
+  esp_wifi_set_promiscuous_filter(&filt);
+  esp_wifi_set_promiscuous(false);
+#ifndef CYD32_HW_M5STACK_STOPWATCH
+  if (nimbleReleased) {
+    NimBLEDevice::init("");
+    nimbleReleased = false;
+    bleInitOk = NimBLEDevice::getInitialized() || bleInitOk;
+  }
+#endif
+  radioHeld = false;
+  if (stopped) return;
+  if (wifiReady) startWifi();
+  else if (NimBLEDevice::getInitialized()) startBle();
+}
+bool presenceListen(uint8_t channel) {
+  if (!wifiReady || channel < 1 || channel > 14) return false;
+  // Data frames are what carry HT-LTF. Accepting them is still receive-only:
+  // nothing is transmitted to fill a quiet channel.
+  wifi_promiscuous_filter_t filt = {.filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT | WIFI_PROMIS_FILTER_MASK_DATA};
+  esp_wifi_set_promiscuous_filter(&filt);
+  const esp_err_t prom = esp_wifi_set_promiscuous(true);
+  const esp_err_t hop = esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE);
+  return prom == ESP_OK && hop == ESP_OK;
 }
 }

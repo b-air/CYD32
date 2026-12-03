@@ -28,12 +28,16 @@ more.
 ## Modes and proximity beep (batch 6)
 
 The sonar draws one category at a time: ALL, WIFI, BLE, RID, FLOCK, TRK, META
-(swipe on the scope; StopWatch: A / B long). Filtering is display-only; the
+(swipe on the scope; CYD: a mode pill; StopWatch: the MODE arc). WIFI is access
+points only. A probe request stays in ALL. Filtering is display-only; the
 scanner is unchanged. The proximity beep (MENU > BEEP) follows the pinned
-contact, or else the strongest non-drone device of the current mode, and uses
-the smoothed RSSI above: silent below -50 dBm (CLOSE ring), 1 beep/s at
--50 dBm, 1 beep every 150 ms from -42 dBm (VERY CLOSE), linear in between
-(`include/prox_beep.h`). See [NAVIGATION.md](NAVIGATION.md).
+contact when it is eligible, or else the strongest eligible non-drone device
+of the current mode. Low-confidence FLOCK and TRK contacts are followed only
+while pinned. SKIM never beeps. The smoothed RSSI above sets the rate: silent
+below -50 dBm (CLOSE ring), 1 beep/s at -50 dBm, 1 beep every 150 ms from
+-42 dBm (VERY CLOSE), linear in between (`include/prox_beep.h`). On the CYD,
+which has no speaker of its own, the CLOSE ring pulses while the attention
+line is showing a notable contact. See [NAVIGATION.md](NAVIGATION.md).
 
 ## Wi-Fi start-up (batch 6)
 
@@ -79,9 +83,12 @@ Now (`src/bearing.cpp`), shared by both targets:
   fails if it appears in a Serial / log / printf / file-write call. Device IDs
   shown in lists stay salted per boot (`privacy::macId`).
 - Randomized addresses (BLE resolvable private addresses, Wi-Fi MAC
-  randomization) change every few minutes: the device then moves to a new
-  angle and counts as a new device. Random BLE addresses and locally
-  administered Wi-Fi addresses get the RND tag.
+  randomization) share one stable slot per kind, access-point versus client,
+  and badge class (plain, SKIM, TRK, FLOCK, META, drone). The slot id and the
+  angle come from that class, not from the address, so a rotation does not
+  grow the creature and does not jump the angle. A random phone does not
+  inherit a TRK or SKIM badge from a tracker that happens to rotate. Random
+  BLE addresses and locally administered Wi-Fi addresses still get the RND tag.
 
 ## Creature window
 
@@ -99,7 +106,9 @@ Now (`src/bearing.cpp`), shared by both targets:
   the minimum once hatched). Grow and shrink use the same zoom animation.
 - PET removes the 25 oldest entries of the window (expired entries are dropped
   first and not counted), so the creature may shrink.
-- A rotating random address counts as a new device each time it changes.
+- A rotating random address does not count as a new device: it keeps the
+  stable slot described above, so the 3-minute window and the 24 h total do
+  not grow with each rotation.
 - Traits, XP and the Cthulhu stages (drones) are unchanged.
 
 ## Prior art and licences

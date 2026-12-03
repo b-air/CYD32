@@ -8,9 +8,9 @@
 #include "creature.h"
 #include "creature_rules.h"
 namespace uic {
-const ui::Screen kMenuScr[kMenuN] = {ui::SONAR, ui::COUNTERS, ui::WARDRIVING, ui::CREATURE, ui::BEEP, ui::UPDATE_CONFIRM};
-const char *const kMenuTxt[kMenuN] = {"SONAR", "COUNTERS", "WARDRIVE", "CREATURE", "BEEP", "OTA"};
-const char *const kViewTxt[V_COUNT] = {"WIFI", "BLE", "RID", "TAGGED", "LOG"};
+const ui::Screen kMenuScr[kMenuN] = {ui::SONAR, ui::COUNTERS, ui::WARDRIVING, ui::CREATURE, ui::BEEP, ui::PRESENCE, ui::UPDATE_CONFIRM};
+const char *const kMenuTxt[kMenuN] = {"SONAR", "COUNTERS", "WARDRIVE", "CREATURE", "BEEP", "PRESENCE", "OTA"};
+const char *const kViewTxt[V_COUNT] = {"WIFI", "BLE", "RID", "TAGGED", "LOG", "SKIM"};
 bool inView(const det::Entry &e, View v) {
   switch (v) {
     case V_WIFI: return det::inCat(e, det::CAT_WIFI);
@@ -50,12 +50,50 @@ const char *kindName(det::Kind k) { return k == det::DRONE ? "DRONE" : k == det:
 void badgeStr(uint8_t b, char *out, size_t n, bool withRandom) {
   if (!n) return;
   out[0] = 0;
-  const struct { uint8_t bit; const char *t; } tags[4] = {{sig::TRK, "TRK"}, {sig::META, "META"}, {sig::FLOCK, "FLOCK"}, {sig::RANDOM_ADDR, "RND"}};
+  const struct { uint8_t bit; const char *t; } tags[5] = {
+      {sig::TRK, "TRK"}, {sig::META, "META"}, {sig::FLOCK, "FLOCK"}, {sig::SKIM, "SKIM"}, {sig::RANDOM_ADDR, "RND"}};
   for (const auto &t : tags) {
     if (!(b & t.bit) || (t.bit == sig::RANDOM_ADDR && !withRandom)) continue;
     if (out[0]) strncat(out, " ", n - strlen(out) - 1);
     strncat(out, t.t, n - strlen(out) - 1);
   }
+  if (b & (sig::TRK | sig::FLOCK)) {
+    strncat(out, (b & sig::LOW_CONF) ? " BASSE" : " HAUTE", n - strlen(out) - 1);
+  }
+}
+int rankNotable(const det::Entry *in, int n, det::Entry *out, int max) {
+  int k = 0;
+  if (!in || !out || max <= 0) return 0;
+  for (int i = 0; i < n; i++) {
+    if (!det::isNotable(in[i])) continue;
+    int pos = k;
+    while (pos > 0 && det::smoothed(out[pos - 1]) < det::smoothed(in[i])) pos--;
+    if (pos >= max) continue;
+    for (int j = (k < max ? k : max - 1); j > pos; j--) out[j] = out[j - 1];
+    out[pos] = in[i];
+    if (k < max) k++;
+  }
+  return k;
+}
+const det::Entry *attentionAt(const det::Entry *ranked, int n, uint32_t now, uint32_t &since, int &idx) {
+  if (n <= 0) { idx = 0; since = now; return nullptr; }
+  if (idx < 0 || idx >= n) idx = 0;
+  if (!since) since = now;
+  if (n > 1 && (uint32_t)(now - since) >= 4000) {
+    idx = (idx + 1) % n;
+    since = now;
+  }
+  return &ranked[idx];
+}
+void attentionText(const det::Entry *e, char *out, size_t n) {
+  if (!out || !n) return;
+  if (!e) { snprintf(out, n, "rien de notable"); return; }
+  if (e->kind == det::DRONE) { snprintf(out, n, "trame RID"); return; }
+  char tag[5];
+  tag4(e->id, tag);
+  const char *conf = (e->badges & sig::LOW_CONF) ? "basse" : "haute";
+  const char *kind = (e->badges & sig::TRK) ? "TRK" : "FLOCK";
+  snprintf(out, n, "%s %s %s", kind, conf, tag);
 }
 void mmss(uint32_t ms, char out[8]) {
   const uint32_t s = ms / 1000;

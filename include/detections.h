@@ -28,7 +28,8 @@ struct Entry {
   int8_t rssi;        // last raw RSSI
   uint8_t channel;    // Wi-Fi channel, 0 for BLE
   Kind kind;
-  uint8_t badges;     // sig::Badge bits (TRK / META / FLOCK / RANDOM_ADDR)
+  uint8_t badges;     // sig::Badge bits (TRK / META / FLOCK / SKIM / LOW_CONF / RANDOM_ADDR)
+  uint8_t traits;     // Trait bits for this device (AP, band, ...). Sticky while the slot lives.
   uint8_t trailN;
   int8_t trail[kTrail];  // previous smoothed RSSI samples, newest first
 };
@@ -59,10 +60,13 @@ enum Cat : uint8_t { CAT_ALL = 0, CAT_WIFI, CAT_BLE, CAT_RID, CAT_FLOCK, CAT_TRK
 constexpr uint8_t kTagBits = sig::TRK | sig::META | sig::FLOCK;
 // TAGGED (dashboard): a Wi-Fi / BLE device with a TRK, META or FLOCK badge.
 inline bool isTagged(const Entry &e) { return e.kind != DRONE && (e.badges & kTagBits) != 0; }
+// WIFI is access points only (beacon / probe response). A probe request, usually
+// a phone, stays in ALL and is not a WIFI contact.
+inline bool isAccessPoint(const Entry &e) { return e.kind == WIFI && (e.traits & traitBit(AP)) != 0; }
 inline bool inCat(const Entry &e, Cat c) {
   switch (c) {
     case CAT_ALL: return true;
-    case CAT_WIFI: return e.kind == WIFI;
+    case CAT_WIFI: return isAccessPoint(e);
     case CAT_BLE: return e.kind == BLE;
     case CAT_RID: return e.kind == DRONE;
     case CAT_FLOCK: return (e.badges & sig::FLOCK) != 0;
@@ -71,14 +75,49 @@ inline bool inCat(const Entry &e, Cat c) {
     default: return false;
   }
 }
+// Attention line: a tracker, a Flock badge, or a Remote ID frame. SKIM is not
+// on that line (it is a dashboard queue and never beeps).
+inline bool isNotable(const Entry &e) {
+  return e.kind == DRONE || (e.badges & (sig::TRK | sig::FLOCK)) != 0;
+}
+// Proximity beep. A low-confidence FLOCK or TRK is followed only when this
+// contact is the pinned one. SKIM never beeps. An unpinned drone does not.
+inline bool beepFollows(const Entry &e, bool pinnedThis) {
+  if (e.badges & sig::SKIM) return false;
+  if ((e.badges & sig::LOW_CONF) && !pinnedThis) return false;
+  if (e.kind == DRONE && !pinnedThis) return false;
+  return true;
+}
+// Rotating addresses (BLE private addresses, locally administered Wi-Fi) share
+// one slot per kind / role / badge class. The id and the angle come from that
+// slot, not from the address, so a rotation does not grow the creature and
+// does not move the blip. Plain clients, trackers and SKIM hints do not share
+// a slot. These ids are not salted MAC hashes.
+inline uint8_t rotatingClass(Kind k, uint8_t badges) {
+  if (k == DRONE) return 5;
+  if (badges & sig::SKIM) return 1;
+  if (badges & sig::TRK) return 2;
+  if (badges & sig::FLOCK) return 3;
+  if (badges & sig::META) return 4;
+  return 0;
+}
+inline uint32_t rotatingGroupId(Kind k, bool ap, uint8_t badges) {
+  return 0xD1A00000u | ((uint32_t)k << 12) | ((uint32_t)(ap ? 1u : 0u) << 8) | rotatingClass(k, badges);
+}
+inline uint16_t rotatingGroupBearing(Kind k, bool ap, uint8_t badges) {
+  const unsigned n = (unsigned)rotatingClass(k, badges) * 50u + (unsigned)k * 17u + (ap ? 8u : 0u);
+  return (uint16_t)(n % 360u);
+}
 inline Cat nextCat(Cat c, int step) { return (Cat)(((int)c + step % (int)CAT_COUNT + (int)CAT_COUNT) % (int)CAT_COUNT); }
 const char *catName(Cat c);  // "ALL" / "WIFI" / "BLE" / "RID" / "FLOCK" / "TRK" / "META"
 Cat sonarCat();              // current sonar mode (RAM only)
 void setSonarCat(Cat c);
 // Copy of visible entries in category c, newest first.
 int snapshot(Entry *out, int max, Cat c = CAT_ALL);
-// Strongest smoothed RSSI among the visible Wi-Fi / BLE entries in category c;
-// a visible pinned id (any kind) in c wins. false when nothing matches.
+// Strongest smoothed RSSI among the visible Wi-Fi / BLE entries in category c
+// that beepFollows() allows. A visible pinned id wins when it may beep; a
+// pinned SKIM contact silences the beep instead of falling through. false
+// when nothing matches.
 bool beepTarget(Cat c, bool hasPinned, uint32_t pinnedId, int8_t &dbm);
 // Simple RAM log: first sighting this boot of a drone or of a tagged device
 // (TRK / META / FLOCK). Newest first.

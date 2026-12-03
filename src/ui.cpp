@@ -22,6 +22,7 @@
 #include "rssi_track.h"
 #include "signatures.h"
 #include "beep.h"
+#include "presence.h"
 #include "ui_feed.h"
 
 namespace {
@@ -39,7 +40,11 @@ int16_t scanY = 0;
 // v9 phosphor sonar: BOOT and SONAR draw on a full-screen "stage" (child of the
 // screen, so the scope may overlap the header / tab rows). Deleted by show().
 lv_obj_t *stage = nullptr, *radarObj = nullptr;
-lv_obj_t *hudTgt, *hudDrn, *hudSel[3], *hudMode, *hudBeep;
+lv_obj_t *hudTgt, *hudDrn, *hudSel[3], *hudMode, *hudBeep, *attnLbl;
+lv_obj_t *modePill[det::CAT_COUNT] = {};
+uint32_t attnSince = 0;
+int attnIdx = 0;
+bool attnPulse = false;
 lv_obj_t *hdr[7], *tabBtn[4];
 bool phosphor = false;
 lv_obj_t *creaImg, *creaName, *creaInfo, *creaTraits, *creaBar, *flash;
@@ -304,6 +309,10 @@ lv_point_t pressPt;
 bool pressOn = false;
 void onScopePress(lv_event_t *) { lv_indev_get_point(lv_indev_active(), &pressPt); pressOn = true; }
 void refreshSonar();
+void onPill(lv_event_t *e) {
+  det::setSonarCat((det::Cat)(intptr_t)lv_event_get_user_data(e));
+  refreshSonar();
+}
 void onScopeRelease(lv_event_t *) {
   if (!pressOn) return;
   pressOn = false;
@@ -350,9 +359,17 @@ void buildSonar() {
   hudBeep = stageLabel("BEEP", &lv_font_unscii_8, CYD32_SONAR_G4, LV_ALIGN_TOP_RIGHT, -5, 34);
   // Screen y 172 (under the oval). Stage origin is the header bottom.
   constexpr int kLegend = 172 - kTop;
-  stageLabel("RX ONLY", &lv_font_unscii_8, CYD32_SONAR_G4, LV_ALIGN_TOP_LEFT, 5, kLegend);
-  stageLabel("ANGLE IS", &lv_font_unscii_8, CYD32_SONAR_G2, LV_ALIGN_TOP_LEFT, 5, kLegend + 10);
-  stageLabel("INDICATIVE", &lv_font_unscii_8, CYD32_SONAR_G2, LV_ALIGN_TOP_LEFT, 5, kLegend + 20);
+  stageLabel("2,4 GHz seulement", &lv_font_unscii_8, CYD32_SONAR_G4, LV_ALIGN_TOP_LEFT, 5, kLegend);
+  stageLabel("ANGLE INDICATIVE", &lv_font_unscii_8, CYD32_SONAR_G2, LV_ALIGN_TOP_LEFT, 5, kLegend + 10);
+  attnLbl = stageLabel("rien de notable", &lv_font_unscii_8, CYD32_SONAR_G4, LV_ALIGN_TOP_MID, 0, 1);
+  lv_obj_set_width(attnLbl, 200);
+  lv_obj_set_style_text_align(attnLbl, LV_TEXT_ALIGN_CENTER, 0);
+  // Mode pills. The scope stays the home view; a pill selects a mode directly.
+  for (int i = 0; i < det::CAT_COUNT; i++) {
+    modePill[i] = button(stage, det::catName((det::Cat)i), 2 + i * 45, 170, 44, 14, onPill, (void *)(intptr_t)i, CYD32_SONAR_G3);
+    lv_obj_set_style_text_font(lv_obj_get_child(modePill[i], 0), &lv_font_unscii_8, 0);
+    lv_obj_set_style_pad_all(modePill[i], 0, 0);
+  }
   for (int i = 0; i < 3; i++) hudSel[i] = stageLabel("", &lv_font_unscii_8, CYD32_SONAR_G3, LV_ALIGN_TOP_RIGHT, -5, kLegend + i * 10);
   // Positions refresh at ~7 Hz (RSSI is smoothed per packet in det::report).
   sonarTimer = lv_timer_create(sonarTick, 150, nullptr);
@@ -380,6 +397,7 @@ void refreshSonarContacts() {
   }
   sonarSel = sel;
   radar::setContacts(radarObj, sonarRc, sonarN, sel);
+  if (attnPulse) radar::setClosePulse(radarObj, true);
 }
 void refreshSonar() {
   if (!radarObj) return;
@@ -391,6 +409,23 @@ void refreshSonar() {
   snprintf(t, sizeof t, "%02u", (unsigned)LV_MIN(cnt.drone, 99));
   lv_label_set_text(hudDrn, t);
   lv_label_set_text(hudMode, det::catName(det::sonarCat()));
+  for (int i = 0; i < det::CAT_COUNT; i++) if (modePill[i]) {
+    const bool on = (det::Cat)i == det::sonarCat();
+    lv_obj_set_style_bg_color(modePill[i], C(on ? CYD32_SONAR_G4 : CYD32_SONAR_BG_CYD), 0);
+    lv_obj_set_style_text_color(lv_obj_get_child(modePill[i], 0), C(on ? CYD32_SONAR_BG_CYD : CYD32_SONAR_G3), 0);
+  }
+  det::Entry ranked[8];
+  const int allN = gSnap ? det::snapshot(gSnap, det::kMax) : 0;
+  const int nAtt = uic::rankNotable(gSnap, allN, ranked, 8);
+  const det::Entry *attn = uic::attentionAt(ranked, nAtt, nowMs, attnSince, attnIdx);
+  char line[40];
+  uic::attentionText(attn, line, sizeof line);
+  if (attnLbl) {
+    lv_label_set_text(attnLbl, line);
+    lv_obj_set_style_text_color(attnLbl, C(attn && attn->kind == det::DRONE ? CYD32_SONAR_DRONE : CYD32_SONAR_G4), 0);
+  }
+  attnPulse = attn != nullptr;
+  radar::setClosePulse(radarObj, attnPulse);
   if (beep::enabled()) lv_obj_remove_flag(hudBeep, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_add_flag(hudBeep, LV_OBJ_FLAG_HIDDEN);
   if (sonarSel >= 0) {
@@ -402,10 +437,12 @@ void refreshSonar() {
     snprintf(t, sizeof t, "SEL %s%s", tag, sm >= rssi::kCloseDbm ? " CLOSE" : "");
     lv_label_set_text(hudSel[0], t);
     lv_obj_set_style_text_color(hudSel[0], C(drone ? CYD32_SONAR_DRONE : CYD32_SONAR_G4), 0);
-    if (e.kind == det::WIFI) snprintf(t, sizeof t, "WIFI CH%u", e.channel);
-    else snprintf(t, sizeof t, "%s", drone ? "REMOTE ID" : "BLE");
+    if (drone) snprintf(t, sizeof t, "trame RID");
+    else if (e.kind == det::WIFI) snprintf(t, sizeof t, "%s CH%u", det::isAccessPoint(e) ? "WIFI" : "CLI", e.channel);
+    else snprintf(t, sizeof t, "BLE");
     lv_label_set_text(hudSel[1], t);
-    snprintf(t, sizeof t, "%dDBM %03u", sm, (unsigned)e.bearing);
+    if (drone) snprintf(t, sizeof t, "%dDBM", sm);
+    else snprintf(t, sizeof t, "%dDBM %03u", sm, (unsigned)e.bearing);
     lv_label_set_text(hudSel[2], t);
   } else {
     lv_label_set_text(hudSel[0], "NO CONTACT");
@@ -809,7 +846,7 @@ void onMenu(lv_event_t *e) {
 void buildMenu() {
   beepBtnLbl = nullptr;
   for (int i = 0; i < uic::kMenuN; i++) {
-    lv_obj_t *b = button(content, uic::kMenuTxt[i], 8 + (i % 2) * 156, 6 + (i / 2) * 58, 148, 52, onMenu,
+    lv_obj_t *b = button(content, uic::kMenuTxt[i], 8 + (i % 2) * 156, 2 + (i / 2) * 44, 148, 40, onMenu,
                          (void *)(intptr_t)uic::kMenuScr[i], CYD32_SONAR_G4);
     lv_obj_set_style_bg_color(b, C(CYD32_SONAR_BG_CYD), 0);
     lv_obj_set_style_border_color(b, C(CYD32_SONAR_G2), 0);
@@ -867,12 +904,18 @@ void refreshDetails() {
   privacy::idToStr(selEnt.id, id);
   uic::badgeStr(selEnt.badges, tags, sizeof tags, true);
   if (selEnt.kind == det::WIFI) snprintf(ch, sizeof ch, "CH %u", selEnt.channel);
-  snprintf(t, sizeof t,
-           "RADIO  %s %s\nRSSI   %d dBm  (avg %d)\nANGLE  %03u  (indicative, not a\n       direction: hash of the address)\n"
-           "TAGS   %s\nID     %s  (salted per boot)\nSEEN   %lu s ago",
-           selEnt.kind == det::DRONE ? "REMOTE ID" : uic::kindName(selEnt.kind), ch, selEnt.rssi, sm,
-           (unsigned)selEnt.bearing, tags[0] ? tags : "-", id,
-           (unsigned long)((nowMs - selEnt.lastSeen) / 1000));
+  if (drone) {
+    snprintf(t, sizeof t,
+             "trame RID\nRSSI   %d dBm  (avg %d)\nTAGS   %s\nID     %s  (salted per boot)\nSEEN   %lu s ago",
+             selEnt.rssi, sm, tags[0] ? tags : "-", id, (unsigned long)((nowMs - selEnt.lastSeen) / 1000));
+  } else {
+    snprintf(t, sizeof t,
+             "RADIO  %s %s\nRSSI   %d dBm  (avg %d)\nANGLE  %03u  (indicative, not a\n       direction: hash of the address)\n"
+             "TAGS   %s\nID     %s  (salted per boot)\nSEEN   %lu s ago",
+             det::isAccessPoint(selEnt) ? "WIFI AP" : uic::kindName(selEnt.kind), ch, selEnt.rssi, sm,
+             (unsigned)selEnt.bearing, tags[0] ? tags : "-", id,
+             (unsigned long)((nowMs - selEnt.lastSeen) / 1000));
+  }
   lv_label_set_text(detBody, t);
 }
 
@@ -918,12 +961,20 @@ int pickStrongest(det::Entry *out, int max, F want) {
   return k;
 }
 void rowText(const det::Entry &x, char *t, size_t cap) {
-  char tags[24], id[9], ch[8] = "";
+  char tags[32], id[9], ch[8] = "";
   uic::badgeStr(x.badges, tags, sizeof tags, true);
   privacy::idToStr(x.id, id);
   id[6] = 0;
+  if (dashView == uic::V_SKIM) {
+    snprintf(t, cap, "%s  à regarder, pas une preuve", id);
+    return;
+  }
+  if (x.kind == det::DRONE) {
+    snprintf(t, cap, "%s trame RID %4d dBm", id, det::smoothed(x));
+    return;
+  }
   if (x.kind == det::WIFI) snprintf(ch, sizeof ch, "ch%u", x.channel);
-  snprintf(t, cap, "%s %-5s %4d dBm %-4s %s", id, x.kind == det::DRONE ? "RID" : uic::kindName(x.kind), det::smoothed(x), ch, tags);
+  snprintf(t, cap, "%s %-5s %4d dBm %-4s %s", id, det::isAccessPoint(x) ? "AP" : uic::kindName(x.kind), det::smoothed(x), ch, tags);
 }
 void buildCounters() {
   dashTop = label(content, "", &lv_font_unscii_8, CYD32_SONAR_G4);
@@ -932,7 +983,8 @@ void buildCounters() {
   lv_obj_t *ab = button(content, "ABOUT", 262, 2, 54, 20, onShow, (void *)(intptr_t)ui::ABOUT, CYD32_SONAR_G3);
   lv_obj_set_style_text_font(lv_obj_get_child(ab, 0), &lv_font_unscii_8, 0);
   for (int i = 0; i < uic::V_COUNT; i++) {
-    dashSel[i] = button(content, uic::kViewTxt[i], 3 + i * 63, 26, 61, 20, onDashView, (void *)(intptr_t)i, CYD32_SONAR_G4);
+    dashSel[i] = button(content, uic::kViewTxt[i], 1 + i * 53, 26, 52, 20, onDashView, (void *)(intptr_t)i, CYD32_SONAR_G4);
+    lv_obj_set_style_pad_all(dashSel[i], 0, 0);
     lv_obj_set_style_text_font(lv_obj_get_child(dashSel[i], 0), &lv_font_unscii_8, 0);
   }
   for (int i = 0; i < kListRows; i++) {
@@ -985,8 +1037,8 @@ void refreshCounters() {
     lv_label_set_text(listRows[i], l);
     lv_obj_set_style_text_color(listRows[i], C(i < listN && listEnt[i].kind == det::DRONE ? CYD32_COL_DRONE : CYD32_COL_WHITE), 0);
   }
-  static const char *const kEmpty[uic::V_COUNT] = {"No Wi-Fi device", "No BLE device", "No drone in range",
-                                                   "No tracker, Meta or Flock device", ""};
+  static const char *const kEmpty[uic::V_COUNT] = {"No Wi-Fi access point", "No BLE device", "No drone in range",
+                                                   "No tracker, Meta or Flock device", "", "Rien à regarder"};
   lv_label_set_text(listEmpty, listN ? "" : kEmpty[v]);
 }
 void buildStub(const char *title, const char *what) {
@@ -1082,7 +1134,7 @@ lv_obj_t *aboutWifi = nullptr;
 void buildAbout() {
   char t[400];
   snprintf(t, sizeof t,
-           "CYD32 - passive RF sonar (receive only)\nVersion  %s\nCommit   %s\nLicence  %s\nTarget   %s\nOTA      unsigned, LAN only\n\n\n\n\n\nSource code:\n%s\n"
+           "CYD32 - passive RF sonar (receive only)\nVersion  %s\nCommit   %s\nLicence  %s\nTarget   %s\nRadio    2,4 GHz seulement\nOTA      unsigned, LAN only\n\n\n\n\nSource code:\n%s\n"
            "ABSOLUTELY NO WARRANTY. Free software:\nredistribute it under the AGPL-3.0;\nget the source at the URL above.",
            CYD32_VERSION, CYD32_COMMIT, CYD32_LICENSE, CYD32_TARGET, CYD32_SOURCE_URL);
   lv_obj_t *l = label(content, t, &lv_font_unscii_8, CYD32_COL_WHITE);
@@ -1138,7 +1190,46 @@ void begin() {
   buildChrome();
   show(BOOT);
 }
+lv_obj_t *presBanner = nullptr, *presSub = nullptr, *presRing = nullptr;
+void buildPresence() {
+  presBanner = label(content, "PAS ASSEZ DE TRAMES", &lv_font_montserrat_16, CYD32_SONAR_G4);
+  lv_obj_set_width(presBanner, 300);
+  lv_obj_set_style_text_align(presBanner, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_align(presBanner, LV_ALIGN_TOP_MID, 0, 6);
+  presSub = label(content, "", &lv_font_unscii_8, CYD32_SONAR_G3);
+  lv_obj_align(presSub, LV_ALIGN_TOP_MID, 0, 30);
+  lv_obj_t *band = label(content, "2,4 GHz seulement", &lv_font_unscii_8, CYD32_SONAR_G3);
+  lv_obj_align(band, LV_ALIGN_TOP_MID, 0, 44);
+  presRing = lv_arc_create(content);
+  lv_obj_set_size(presRing, 110, 110);
+  lv_obj_align(presRing, LV_ALIGN_CENTER, 0, 8);
+  lv_arc_set_bg_angles(presRing, 0, 360);
+  lv_obj_set_style_arc_width(presRing, 8, LV_PART_MAIN);
+  lv_obj_set_style_arc_color(presRing, C(CYD32_SONAR_G2), LV_PART_MAIN);
+  lv_obj_remove_style(presRing, nullptr, LV_PART_KNOB);
+  lv_obj_remove_style(presRing, nullptr, LV_PART_INDICATOR);
+  lv_obj_remove_flag(presRing, LV_OBJ_FLAG_CLICKABLE);
+  button(content, "BACK", 112, 146, 96, 32, onBack, nullptr, CYD32_SONAR_G4);
+  presence::start();
+}
+void refreshPresence() {
+  if (!presBanner) return;
+  const presence::View v = presence::poll(nowMs);
+  lv_label_set_text(presBanner, presence::bannerText(v.banner));
+  const bool move = v.banner == presence::MOUVEMENT;
+  lv_obj_set_style_text_color(presBanner, C(move ? CYD32_SONAR_G5 : CYD32_SONAR_G4), 0);
+  char s[48];
+  if (!v.channel) snprintf(s, sizeof s, "pas de balise");
+  else if (v.learnLeftS) snprintf(s, sizeof s, "CH %u   %us", (unsigned)v.channel, (unsigned)v.learnLeftS);
+  else snprintf(s, sizeof s, "CH %u", (unsigned)v.channel);
+  lv_label_set_text(presSub, s);
+  if (!presRing) return;
+  const bool blink = move && ((nowMs / 280) & 1);
+  lv_obj_set_style_arc_color(presRing, C(blink ? CYD32_SONAR_G5 : CYD32_SONAR_G2), LV_PART_MAIN);
+  lv_obj_set_style_arc_width(presRing, blink ? 14 : 8, LV_PART_MAIN);
+}
 void show(Screen s) {
+  if (cur == PRESENCE && s != PRESENCE) presence::stop();
   if (cur != s && cur != BOOT && cur != DETAILS) prevSc = cur;
   feed::stop();  // its overlay lives in content
   if (fxTimer) { lv_timer_delete(fxTimer); fxTimer = nullptr; }
@@ -1146,7 +1237,8 @@ void show(Screen s) {
   sonarN = 0;
   if (stage) { lv_obj_delete(stage); stage = nullptr; }
   radarObj = bootBar = bootPct = bootLogo = bootTitle = scanLine = nullptr;
-  beepBtnLbl = aboutWifi = creaToast = nullptr;
+  beepBtnLbl = aboutWifi = creaToast = attnLbl = presBanner = presSub = presRing = nullptr;
+  memset(modePill, 0, sizeof modePill);
   lv_obj_clean(content);
   if (animTimer) { lv_timer_delete(animTimer); animTimer = nullptr; }
   if (pool) { lv_image_cache_drop(&rgbDsc); free(pool); pool = i4Buf = i4Draw = rgbBuf = nullptr; }
@@ -1172,6 +1264,7 @@ void show(Screen s) {
     case UPDATE_CONFIRM: buildUpdateConfirm(); break;
     case OTA: buildOta(); break;
     case ABOUT: buildAbout(); break;
+    case PRESENCE: buildPresence(); break;
   }
   refresh();
 }
@@ -1185,6 +1278,7 @@ void refresh() {
     case COUNTERS: refreshCounters(); break;
     case ABOUT: refreshAbout(); break;
     case OTA: refreshOta(); break;
+    case PRESENCE: refreshPresence(); break;
     default: break;
   }
 }

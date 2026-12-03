@@ -16,7 +16,18 @@
 #include <stddef.h>
 #include <stdint.h>
 namespace sig {
-enum Badge : uint8_t { TRK = 0x01, META = 0x02, FLOCK = 0x04, RANDOM_ADDR = 0x80 };
+// LOW_CONF marks a FLOCK or TRK match that is only a weak public hint
+// (a shared company id, an advertised name, or the undocumented 0xFDAE).
+// SKIM is a reviewed serial-module hint. It is never a sonar mode and the
+// proximity beep ignores it. RANDOM_ADDR is set by the scanner, not by ble().
+enum Badge : uint8_t {
+  TRK = 0x01,
+  META = 0x02,
+  FLOCK = 0x04,
+  SKIM = 0x08,
+  LOW_CONF = 0x10,
+  RANDOM_ADDR = 0x80
+};
 // mfg: manufacturer data (company id little-endian first), uuids16: every
 // 16-bit service UUID advertised or carried as service data, name: advertised
 // local name or nullptr.
