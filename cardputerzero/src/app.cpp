@@ -132,7 +132,7 @@ void contact_text(char *head, size_t nh, char *body, size_t nb) {
   }
   snprintf(head, nh, "%s  %s", id, uic::kindName(shown.kind));
   if (shown.kind == det::DRONE) {
-    snprintf(body, nb, "%s%s%d dBm  %s\ntrame RID\n%s\nbearing %u",
+    snprintf(body, nb, "%s%s%d dBm  %s\nRID frame\n%s\nbearing %u",
              nm[0] ? nm : "", nm[0] ? "\n" : "",
              det::smoothed(shown), rssi::zone(det::smoothed(shown)),
              badges[0] ? badges : "-", shown.bearing);
@@ -388,7 +388,7 @@ void open_page(Page p);
 void fill_body(lv_obj_t *s) {
   const int y0 = kHead + 2;
   if (page == PG_SONAR) {
-    attn = lab(s, "rien de notable", 4, kHead, &lv_font_unscii_8, CYD32_SONAR_G3);
+    attn = lab(s, "nothing notable", 4, kHead, &lv_font_unscii_8, CYD32_SONAR_G3);
     radar = radar::create(s, 0, kHead + kAttn, 184, kH - kHead - kAttn - kTabs, style);
     paint_sonar();
     refresh_attn();
@@ -504,7 +504,7 @@ void fill_body(lv_obj_t *s) {
              id, uic::kindName(shown.kind), det::smoothed(shown), rssi::zone(det::smoothed(shown)),
              mhz >= 5925 ? "6 GHz " : mhz >= 5000 ? "5 GHz " : mhz ? "2.4 GHz " : "ch ",
              mhz ? (unsigned)mhz : shown.channel, mhz ? " MHz" : "",
-             shown.kind == det::DRONE ? "trame RID" : (conf[0] ? conf : (badges[0] ? badges : "-")),
+             shown.kind == det::DRONE ? "RID frame" : (conf[0] ? conf : (badges[0] ? badges : "-")),
              cz::is_skim(shown.id) ? cz::skim_caveat() : "",
              cz::is_skim(shown.id) ? "\n" : "",
              shown.bearing, have_pin && pin == shown.id ? "TRACK" : "enter = track");
@@ -541,7 +541,7 @@ void fill_body(lv_obj_t *s) {
   }
   if (page == PG_PRESENCE) {
     lab(s, "PRESENCE", 8, 36, &lv_font_montserrat_14, CYD32_COL_AMBER);
-    lab(s, "INDISPONIBLE", 8, 64, &lv_font_montserrat_14, CYD32_COL_WHITE);
+    lab(s, "UNAVAILABLE", 8, 64, &lv_font_montserrat_14, CYD32_COL_WHITE);
     return;
   }
   if (page == PG_CREA) crea_open(s);

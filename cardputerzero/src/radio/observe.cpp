@@ -276,7 +276,7 @@ int skim_snapshot(SkimRow *out, int max) {
   return n;
 }
 
-const char *skim_caveat() { return "à regarder, pas une preuve"; }
+const char *skim_caveat() { return "worth a look, not proof"; }
 
 bool attention_line(char *out, size_t n, const det::Entry *e, int count) {
   if (!out || !n) return false;
@@ -294,11 +294,11 @@ bool attention_line(char *out, size_t n, const det::Entry *e, int count) {
     }
   }
   if (!best) {
-    snprintf(out, n, "rien de notable");
+    snprintf(out, n, "nothing notable");
     return false;
   }
   if (best->kind == det::DRONE) {
-    snprintf(out, n, "RID  trame RID");
+    snprintf(out, n, "RID  RID frame");
     return true;
   }
   const bool trk = (best->badges & sig::TRK) != 0;

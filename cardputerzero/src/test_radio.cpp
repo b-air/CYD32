@@ -353,7 +353,7 @@ static void test_ux() {
   CHECK(cz::skim_name("RN42-1a2b"));
   CHECK(cz::skim_uuid16(0x1101));
   CHECK(!cz::skim_uuid16(0xFEAA));
-  CHECK(strcmp(cz::skim_caveat(), "à regarder, pas une preuve") == 0);
+  CHECK(strcmp(cz::skim_caveat(), "worth a look, not proof") == 0);
 
   cz::observe_reset();
   char label[64];
@@ -382,12 +382,12 @@ static void test_ux() {
 
   char line[64];
   CHECK(!cz::attention_line(line, sizeof line, nullptr, 0));
-  CHECK(strcmp(line, "rien de notable") == 0);
+  CHECK(strcmp(line, "nothing notable") == 0);
   det::Entry rid{};
   rid.kind = det::DRONE;
   rid.rssiQ4 = (int16_t)(-60 * 16);
   CHECK(cz::attention_line(line, sizeof line, &rid, 1));
-  CHECK(strcmp(line, "RID  trame RID") == 0);
+  CHECK(strcmp(line, "RID  RID frame") == 0);
 
   cz::observe_reset();
   det::begin();

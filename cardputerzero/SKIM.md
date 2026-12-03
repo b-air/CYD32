@@ -2,8 +2,8 @@
 
 Passive match on a name or UUID that is already in a received advertisement.
 Nothing here starts a Bluetooth inquiry or an SDP query. A hit is low
-confidence: it is queued, it does not beep, and the line is "à regarder, pas
-une preuve". It is not proof of a skimmer.
+confidence: it is queued, it does not beep, and the line is "worth a look, not
+proof". It is not proof of a skimmer.
 
 | Match | What is compared | Source | Kept |
 |---|---|---|---|
@@ -20,4 +20,4 @@ Left out, because a public source does not give that string as the advertised na
 - **FireFly-xxxx.** Roving Networks command guide, factory default on some RN firmware. Not the RN42-ABCD form above.
 - **BT04-E01.** A later DX-BT04-A reprint (v1.7) uses that default instead of BT04-A.
 
-Also refused, and not encoded: AXON, the 49 FLOCK prefixes, UUID 0xFEAA (Eddystone), a cellular skimmer, and an overlay with no radio. Those are not visible on this device.
+Also refused, and not encoded: AXON, the FLOCK prefix list, UUID 0xFEAA (Eddystone), a cellular skimmer, and an overlay with no radio. Those are not visible on this device.

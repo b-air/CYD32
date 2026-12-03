@@ -179,7 +179,7 @@ struct SkimRow {
 int skim_snapshot(SkimRow *out, int max);
 const char *skim_caveat();
 
-// Strongest TRK, FLOCK or RID, or "rien de notable". True when a contact is shown.
+// Strongest TRK, FLOCK or RID, or "nothing notable". True when a contact is shown.
 bool attention_line(char *out, size_t n, const det::Entry *e, int count);
 
 // Key 8. A lone press keeps the short filter. A second press within 450 ms
