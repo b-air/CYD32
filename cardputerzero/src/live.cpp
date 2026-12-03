@@ -54,6 +54,7 @@ int wifi_pick = 0, bt_pick = 0;  // 0 auto, 1 dongle/usb, 2 built-in
 std::string dongle_if, builtin_if, bt_builtin, bt_usb, wifi_now, bt_now;
 bool using_dongle = false;
 std::string wifi_note = "no wifi", bt_note = "no bt", band_note;
+bool six_fail = false;
 
 int nyb(char c) {
   if (c >= '0' && c <= '9') return c - '0';
@@ -312,6 +313,11 @@ bool collect_scan(int timeout_ms) {
   }
   return false;
 }
+const char *header_radio() {
+  static char b[64];
+  cz::format_radio(b, sizeof b, !using_dongle, six_fail);
+  return b;
+}
 }  // namespace
 
 bool try_restart() {
@@ -406,12 +412,16 @@ void live_poll() {
       std::string reply;
       if (!transact("HOP " + std::to_string(ch.mhz), reply, 400)) break;
       if (reply.compare(0, 2, "OK") == 0) {
-        if (ch.band == 60) band_note.clear();
+        if (ch.band == 60) {
+          six_fail = false;
+          band_note.clear();
+        }
         note_status();
         break;
       }
       if (ch.band == 60) {
-        band_note = "6ghz no";
+        six_fail = true;
+        band_note = "6 no";
         note_status();
         tried6 = true;
         continue;
@@ -450,6 +460,7 @@ void live_stop() {
 
 void live_set_status(const std::string &s) { if (!s.empty()) status = s; }
 const char *live_status() { return status.c_str(); }
+const char *live_header_radio() { return header_radio(); }
 bool live_radio_up() { return up; }
 const char *live_wifi_src() {
   if (wifi_pick == 1) return "dongle";

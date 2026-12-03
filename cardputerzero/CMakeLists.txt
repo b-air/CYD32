@@ -48,7 +48,8 @@ add_library(cyd32-radio STATIC
   src/radio/mgmt.cpp
   src/radio/ble.cpp
   src/radio/hci_find.cpp
-  src/radio/scan_iw.cpp)
+  src/radio/scan_iw.cpp
+  src/radio/observe.cpp)
 target_include_directories(cyd32-radio PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/radio")
 target_link_libraries(cyd32-radio PUBLIC cyd32-core)
 
