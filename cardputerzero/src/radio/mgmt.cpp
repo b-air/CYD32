@@ -248,16 +248,42 @@ void ingest_bss(const uint8_t mac[6], int8_t rssi, uint16_t mhz) {
   ingest_frame(f);
 }
 
-void ingest_frame(const RxFrame &f) {
-  if (!f.accepted) return;
-  const uint32_t id = privacy::macId(f.mac);
+void remember_note(uint32_t id, uint16_t mhz, const char *name) {
   Note n{};
   n.id = id;
-  n.mhz = f.mhz;
-  const char *nm = mac_name_of(f.mac);
-  if (nm && nm[0]) snprintf(n.name, sizeof n.name, "%s", nm);
+  n.mhz = mhz;
+  if (name && name[0]) snprintf(n.name, sizeof n.name, "%s", name);
   notes[note_i++ % 128] = n;
-  det::report(f.kind, f.mac, f.rssi, f.channel, f.traits, f.badges);
+}
+
+void ingest_frame(const RxFrame &f) {
+  if (!f.accepted) return;
+  const bool ap = (f.traits & det::traitBit(det::AP)) != 0;
+  const bool probe = f.kind == det::WIFI && !ap;
+  const bool rnd = (f.badges & sig::RANDOM_ADDR) != 0 || bearing::isRandomized(f.mac);
+  const char *nm = mac_name_of(f.mac);
+  uint8_t mac[6];
+  memcpy(mac, f.mac, 6);
+  if (rnd) {
+    char key[40];
+    if (probe) snprintf(key, sizeof key, "cli");
+    else if (f.kind == det::DRONE) snprintf(key, sizeof key, "rid");
+    else if (ap && nm && nm[0]) snprintf(key, sizeof key, "ap:%s", nm);
+    else if (ap) snprintf(key, sizeof key, "ap:hidden:%u", f.channel);
+    else key[0] = 0;
+    if (key[0]) canon_mac(key, f.mac, mac);
+  }
+  const uint32_t raw = privacy::macId(f.mac);
+  const uint32_t id = privacy::macId(mac);
+  remember_note(raw, f.mhz, nm);
+  if (id != raw) remember_note(id, f.mhz, nm);
+  if (probe) mark_probe(id);
+  else if (ap) {
+    mark_ap(id);
+    note_band(id, f.mhz);
+  }
+  if ((f.badges & sig::FLOCK) && f.kind != det::BLE) note_flock(id, true);
+  det::report(f.kind, mac, f.rssi, f.channel, f.traits, f.badges);
 }
 
 void ingest_named(const uint8_t mac[6], int8_t rssi, uint16_t mhz, const char *name) {

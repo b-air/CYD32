@@ -3,6 +3,9 @@
 // Passive LE advertising reports only. Scan type is 0 (passive): the helper
 // never sends a SCAN_REQ and never opens a connection.
 #include "radio.hpp"
+#include "bearing.h"
+#include "privacy.h"
+#include <stdio.h>
 #include <string.h>
 #include "signatures.h"
 namespace cz {
@@ -25,6 +28,13 @@ HciCmd pack(uint16_t opcode, const uint8_t *data, uint8_t plen) {
   return c;
 }
 
+bool spp128(const uint8_t *p) {
+  // Bluetooth base UUID for 0x1101, little-endian in the advertisement.
+  static const uint8_t k[16] = {0xFB, 0x34, 0x9B, 0x5F, 0x80, 0x00, 0x00, 0x80,
+                                 0x00, 0x10, 0x00, 0x00, 0x01, 0x11, 0x00, 0x00};
+  return memcmp(p, k, 16) == 0;
+}
+
 void parse_ad(const uint8_t *ad, size_t n, AdvReport &r) {
   uint16_t uu[8];
   int nu = 0;
@@ -41,6 +51,9 @@ void parse_ad(const uint8_t *ad, size_t n, AdvReport &r) {
     const size_t vl = len - 1;
     if ((typ == 0x02 || typ == 0x03) && vl >= 2) {
       for (size_t u = 0; u + 1 < vl && nu < 8; u += 2) uu[nu++] = (uint16_t)(v[u] | (v[u + 1] << 8));
+    } else if ((typ == 0x06 || typ == 0x07) && vl >= 16) {
+      for (size_t u = 0; u + 16 <= vl; u += 16)
+        if (spp128(v + u)) r.spp = true;
     } else if (typ == 0x16 && vl >= 2) {
       const uint16_t uuid = (uint16_t)(v[0] | (v[1] << 8));
       if (nu < 8) uu[nu++] = uuid;
@@ -55,8 +68,12 @@ void parse_ad(const uint8_t *ad, size_t n, AdvReport &r) {
     }
     i += 1u + len;
   }
+  if (name[0]) snprintf(r.name, sizeof r.name, "%s", name);
+  for (int u = 0; u < nu; u++)
+    if (skim_uuid16(uu[u])) r.spp = true;
   if (!r.remote_id) r.badges = sig::ble(mfg, mfg_len, uu, nu, name[0] ? name : nullptr);
   if (r.badges & sig::TRK) r.traits |= det::traitBit(det::TRK);
+  ble_confidence(mfg, mfg_len, uu, nu, name[0] ? name : nullptr, r.trk_lv, r.flock_lv);
 }
 }  // namespace
 
@@ -103,6 +120,30 @@ bool parse_le_adv_report(const uint8_t *evt, size_t n, std::vector<AdvReport> &o
 }
 
 void ingest_adv(const AdvReport &a) {
-  det::report(a.remote_id ? det::DRONE : det::BLE, a.mac, a.rssi, 0, a.traits, a.badges);
+  uint8_t mac[6];
+  memcpy(mac, a.mac, 6);
+  const bool rnd = (a.badges & sig::RANDOM_ADDR) != 0 || bearing::isRandomized(a.mac);
+  if (rnd) {
+    char key[40];
+    if (a.remote_id) snprintf(key, sizeof key, "rid");
+    else if (a.name[0]) snprintf(key, sizeof key, "ble:%s", a.name);
+    else if (a.badges & sig::TRK) snprintf(key, sizeof key, "ble:trk");
+    else if (a.badges & sig::FLOCK) snprintf(key, sizeof key, "ble:flock");
+    else if (a.badges & sig::META) snprintf(key, sizeof key, "ble:meta");
+    else snprintf(key, sizeof key, "ble:anon");
+    canon_mac(key, a.mac, mac);
+  }
+  const uint32_t id = privacy::macId(mac);
+  if (a.trk_lv == 1) note_trk(id, true);
+  else if (a.trk_lv == 2) note_trk(id, false);
+  if (a.flock_lv == 1) note_flock(id, true);
+  else if (a.flock_lv == 2) note_flock(id, false);
+  if (!a.remote_id) {
+    const char *why = nullptr;
+    if (skim_name(a.name)) why = a.name;
+    else if (a.spp) why = "SPP";
+    if (why) note_skim(id, a.rssi, why);
+  }
+  det::report(a.remote_id ? det::DRONE : det::BLE, mac, a.rssi, 0, a.traits, a.badges);
 }
 }  // namespace cz

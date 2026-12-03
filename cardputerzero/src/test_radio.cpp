@@ -8,6 +8,7 @@
 #include "tone.hpp"
 #include "mbedtls/sha256.h"
 #include "privacy.h"
+#include "bearing.h"
 #include "detections.h"
 #include <errno.h>
 #include <fstream>
@@ -102,6 +103,15 @@ std::vector<uint8_t> beacon(const uint8_t addr[6], const std::vector<uint8_t> &i
   put16(f, cap);
   f.insert(f.end(), ies.begin(), ies.end());
   if (fcs) { put(f, 0); put(f, 0); put(f, 0); put(f, 0); }
+  return f;
+}
+
+std::vector<uint8_t> probe_req(const uint8_t addr[6]) {
+  std::vector<uint8_t> f;
+  put(f, 0x40); put(f, 0x00); put16(f, 0);
+  const uint8_t bc[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+  mac(f, bc); mac(f, addr); mac(f, bc);
+  put16(f, 0);
   return f;
 }
 }  // namespace
@@ -330,6 +340,149 @@ static void test_ble() {
   CHECK(det::counts().ble >= 1);
 }
 
+static void test_ux() {
+  CHECK(!cz::skim_name("HC-03"));
+  CHECK(cz::skim_name("linvor"));
+  CHECK(cz::skim_name("LINVOR"));
+  CHECK(!cz::skim_name("AXON"));
+  CHECK(!cz::skim_name("RN420"));
+  CHECK(!cz::skim_name("BT04-E01"));
+  CHECK(cz::skim_name("HC-05"));
+  CHECK(!cz::skim_name("hc-06"));
+  CHECK(cz::skim_name("BT04-A"));
+  CHECK(cz::skim_name("RN42"));
+  CHECK(cz::skim_name("RN42-1a2b"));
+  CHECK(cz::skim_uuid16(0x1101));
+  CHECK(!cz::skim_uuid16(0xFEAA));
+  CHECK(strcmp(cz::skim_caveat(), "worth a look, not proof") == 0);
+
+  cz::observe_reset();
+  char label[64];
+  cz::format_radio(label, sizeof label, true, false);
+  CHECK(strcmp(label, "dongle absent") == 0);
+  cz::note_band(1, 2412);
+  cz::note_band(2, 5180);
+  cz::note_band(1, 2437);
+  cz::note_band(3, 5955);
+  cz::format_radio(label, sizeof label, false, false);
+  CHECK(strcmp(label, "2.4 1  5 1  6 1") == 0);
+  cz::format_radio(label, sizeof label, false, true);
+  CHECK(strcmp(label, "2.4 1  5 1  6 no") == 0);
+
+  cz::FilterGesture g;
+  cz::filter_press(g, 1, 1000);
+  CHECK(g.ext == 0 && g.mode == det::CAT_WIFI);
+  cz::filter_press(g, 1, 1200);
+  CHECK(g.ext == 1 && g.mode == det::CAT_TRK);
+  cz::filter_press(g, 1, 1400);
+  CHECK(g.ext == 2 && g.mode == det::CAT_META);
+  cz::filter_press(g, 1, 1600);
+  CHECK(g.ext == 3 && g.mode == det::CAT_META);
+  cz::filter_press(g, 1, 4000);
+  CHECK(g.ext == 0 && g.mode == det::CAT_ALL);
+
+  char line[64];
+  CHECK(!cz::attention_line(line, sizeof line, nullptr, 0));
+  CHECK(strcmp(line, "nothing notable") == 0);
+  det::Entry rid{};
+  rid.kind = det::DRONE;
+  rid.rssiQ4 = (int16_t)(-60 * 16);
+  CHECK(cz::attention_line(line, sizeof line, &rid, 1));
+  CHECK(strcmp(line, "RID  RID frame") == 0);
+
+  cz::observe_reset();
+  det::begin();
+  const uint8_t p1[6] = {0x02, 0x10, 0x20, 0x30, 0x40, 0x01};
+  const uint8_t p2[6] = {0x02, 0x10, 0x20, 0x30, 0x40, 0x02};
+  const uint8_t glob[6] = {0x00, 0x11, 0x22, 0x33, 0x44, 0x55};
+  const uint8_t apm[6] = {0x02, 0xAA, 0x00, 0x00, 0x00, 0x10};
+  auto ingest_probe = [](const uint8_t mac[6]) {
+    auto rt = radiotap((1u << 3) | (1u << 5), 2412, (int8_t)-50, false);
+    auto fr = probe_req(mac);
+    rt.insert(rt.end(), fr.begin(), fr.end());
+    cz::RxFrame rx;
+    CHECK(cz::parse_monitor_frame(rt.data(), rt.size(), rx));
+    CHECK(rx.accepted && rx.kind == det::WIFI);
+    CHECK(!(rx.traits & det::traitBit(det::AP)));
+    cz::ingest_frame(rx);
+  };
+  ingest_probe(p1);
+  ingest_probe(p2);
+  ingest_probe(glob);
+  std::vector<uint8_t> ies = {0, 4, 's', 'h', 'o', 'p'};
+  auto rt = radiotap((1u << 3) | (1u << 5), 2412, (int8_t)-40, false);
+  auto fr = beacon(apm, ies, 0x0011, false);
+  rt.insert(rt.end(), fr.begin(), fr.end());
+  cz::RxFrame ap;
+  CHECK(cz::parse_monitor_frame(rt.data(), rt.size(), ap) && ap.accepted);
+  CHECK(ap.traits & det::traitBit(det::AP));
+  cz::ingest_frame(ap);
+
+  const uint32_t id1 = privacy::macId(p1);
+  const uint32_t idg = privacy::macId(glob);
+  const uint32_t ida = privacy::macId(apm);
+  CHECK(cz::is_probe(id1));
+  CHECK(cz::is_probe(idg));
+  CHECK(!cz::is_probe(ida));
+  CHECK(id1 != idg);
+  det::Entry ents[8];
+  const int n = det::snapshot(ents, 8, det::CAT_ALL);
+  int probes = 0, aps = 0;
+  uint16_t brg = 999;
+  for (int i = 0; i < n; i++) {
+    if (cz::is_probe(ents[i].id)) probes++;
+    else if (ents[i].kind == det::WIFI) aps++;
+    if (ents[i].id == id1) brg = ents[i].bearing;
+  }
+  CHECK(probes == 2);
+  CHECK(aps == 1);
+  CHECK(brg == bearing::fromMac(p1));
+  CHECK(det::recentCount() == 3);
+
+  auto adv_named = [](const uint8_t mac[6], const uint8_t *ad, size_t adn) {
+    std::vector<uint8_t> evt = {0x04, 0x3E, 0, 0x02, 0x01, 0x00, 0x00};
+    for (int i = 5; i >= 0; i--) evt.push_back(mac[i]);
+    evt.push_back((uint8_t)adn);
+    evt.insert(evt.end(), ad, ad + adn);
+    evt.push_back((uint8_t)-55);
+    evt[2] = (uint8_t)(evt.size() - 3);
+    std::vector<cz::AdvReport> out;
+    CHECK(cz::parse_le_adv_report(evt.data(), evt.size(), out) && out.size() == 1);
+    cz::ingest_adv(out[0]);
+    return out[0];
+  };
+  const uint8_t bm[6] = {0x10, 0x20, 0x30, 0x40, 0x50, 0x60};
+  const uint8_t name[] = {0x06, 0x09, 'H', 'C', '-', '0', '5'};
+  adv_named(bm, name, sizeof name);
+  cz::SkimRow rows[4];
+  CHECK(cz::skim_snapshot(rows, 4) == 1);
+  CHECK(cz::is_skim(privacy::macId(bm)));
+  const uint8_t nope[6] = {0x10, 0x20, 0x30, 0x40, 0x50, 0x61};
+  const uint8_t hc03[] = {0x06, 0x09, 'H', 'C', '-', '0', '3'};
+  adv_named(nope, hc03, sizeof hc03);
+  CHECK(cz::skim_snapshot(rows, 4) == 1);
+
+  const uint8_t sm[6] = {0x10, 0x20, 0x30, 0x40, 0x50, 0x62};
+  const uint8_t spp[] = {0x03, 0x03, 0x01, 0x11};
+  adv_named(sm, spp, sizeof spp);
+  CHECK(cz::is_skim(privacy::macId(sm)));
+
+  const uint8_t lowm[6] = {0x10, 0x20, 0x30, 0x40, 0x50, 0x70};
+  const uint8_t fdae[] = {0x03, 0x03, 0xAE, 0xFD};
+  adv_named(lowm, fdae, sizeof fdae);
+  const uint32_t low_id = privacy::macId(lowm);
+  CHECK(cz::trk_level(low_id) == 2);
+  CHECK(cz::low_conf(low_id, sig::TRK));
+  const uint8_t highm[6] = {0x10, 0x20, 0x30, 0x40, 0x50, 0x71};
+  const uint8_t fd5a[] = {0x03, 0x03, 0x5A, 0xFD};
+  adv_named(highm, fd5a, sizeof fd5a);
+  const uint32_t high_id = privacy::macId(highm);
+  CHECK(cz::trk_level(high_id) == 1);
+  CHECK(!cz::low_conf(high_id, sig::TRK));
+  CHECK(strcmp(cz::conf_word(high_id, sig::TRK), "high") == 0);
+  CHECK(strcmp(cz::conf_word(low_id, sig::TRK), "low") == 0);
+}
+
 static void test_hops() {
   bool a = false, b = false, c = false;
   for (const auto &ch : cz::hop_table()) {
@@ -478,6 +631,7 @@ int main(int argc, char **argv) {
   test_arm();
   test_frames();
   test_ble();
+  test_ux();
   test_hops();
   std::string helper, sys_refused, restore_type, hop_freq;
   for (int i = 1; i + 1 < argc; i++) {
