@@ -425,19 +425,41 @@ static void test_ux() {
   CHECK(cz::is_probe(idg));
   CHECK(!cz::is_probe(ida));
   CHECK(id1 != idg);
-  det::Entry ents[8];
-  const int n = det::snapshot(ents, 8, det::CAT_ALL);
+  // Shared detection table, not the canon-MAC id. p1 and p2 are locally
+  // administered, so they are one client slot: the id and the angle come
+  // from that slot, not from either MAC. The globally unique probe stays
+  // its own device. WIFI lists the access point only; both probes stay in ALL.
+  const uint8_t rnd = sig::RANDOM_ADDR;
+  const uint32_t grp = det::rotatingGroupId(det::WIFI, false, rnd);
+  const uint16_t gbr = det::rotatingGroupBearing(det::WIFI, false, rnd);
+  const uint32_t apg = det::rotatingGroupId(det::WIFI, true, rnd);
+  CHECK(grp != apg);
+  CHECK(gbr != bearing::fromMac(p1));
+  CHECK(gbr != bearing::fromMac(p2));
+
+  det::Entry all[8];
+  const int nAll = det::snapshot(all, 8, det::CAT_ALL);
   int probes = 0, aps = 0;
+  bool sawGrp = false, sawGlob = false;
   uint16_t brg = 999;
-  for (int i = 0; i < n; i++) {
-    if (cz::is_probe(ents[i].id)) probes++;
-    else if (ents[i].kind == det::WIFI) aps++;
-    if (ents[i].id == id1) brg = ents[i].bearing;
+  for (int i = 0; i < nAll; i++) {
+    if (all[i].kind != det::WIFI) continue;
+    if (det::isAccessPoint(all[i])) aps++;
+    else probes++;
+    if (all[i].id == grp) { sawGrp = true; brg = all[i].bearing; }
+    if (all[i].id == idg) sawGlob = true;
+    CHECK(all[i].id != id1);
   }
+  CHECK(nAll == 3);
   CHECK(probes == 2);
   CHECK(aps == 1);
-  CHECK(brg == bearing::fromMac(p1));
+  CHECK(sawGrp && sawGlob);
+  CHECK(brg == gbr);
   CHECK(det::recentCount() == 3);
+
+  det::Entry wifi[4];
+  const int nWifi = det::snapshot(wifi, 4, det::CAT_WIFI);
+  CHECK(nWifi == 1 && det::isAccessPoint(wifi[0]) && wifi[0].id == apg);
 
   auto adv_named = [](const uint8_t mac[6], const uint8_t *ad, size_t adn) {
     std::vector<uint8_t> evt = {0x04, 0x3E, 0, 0x02, 0x01, 0x00, 0x00};

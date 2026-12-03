@@ -6,7 +6,7 @@
 #pragma once
 #include <stdint.h>
 namespace ui {
-enum Screen : uint8_t { BOOT, SONAR, CREATURE, MENU, DETAILS, WARDRIVING, UPDATE_CONFIRM, OTA, ABOUT, COUNTERS, EVOLUTION, BEEP };
+enum Screen : uint8_t { BOOT, SONAR, CREATURE, MENU, DETAILS, WARDRIVING, UPDATE_CONFIRM, OTA, ABOUT, COUNTERS, EVOLUTION, BEEP, PRESENCE };
 // COUNTERS is the dashboard: counters overview plus one list at a time
 // (WIFI, BLE, RID, TAGGED = TRK / META / FLOCK, LOG). DETAILS is the
 // single-device view. BEEP is not a screen: the MENU entry toggles the

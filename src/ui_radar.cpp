@@ -331,10 +331,12 @@ void drawCb(lv_event_t *e) {
     if (ell) ellAxes(s, r, ex, ey);
     if (ex < 1 || ey < 1 || !meets(clip, X - ex - 1, Y - ey - 1, X + ex + 1, Y + ey + 1)) continue;
     const int step = r > 40 ? 6 : 12;
+    const bool blink = k == 0 && s.pulseClose && ((lv_tick_get() / 280) & 1);
+    const uint16_t col = blink ? (uint16_t)CYD32_SONAR_G5 : k ? (uint16_t)CYD32_SONAR_G4 : (uint16_t)CYD32_SONAR_G3;
     for (int b = 0; b < 360; b += step) {
       if (ell) ept(S, (float)ex, (float)ey, (float)b, x1, y1);
       else pt(S, (float)r, (float)b, x1, y1);
-      circle(L, clip, ox + x1, oy + y1, 1, C(k ? CYD32_SONAR_G4 : CYD32_SONAR_G3));
+      circle(L, clip, ox + x1, oy + y1, blink ? 2 : 1, C(col));
     }
   }
   if (ell) ellipse(L, clip, X, Y, s.rx, s.ry, s.rimW ? s.rimW : 1, C(CYD32_SONAR_G3));
@@ -536,6 +538,15 @@ void setContacts(lv_obj_t *o, const Contact *c, int n, int sel) {
   S.sel = sel;
 }
 
+void setClosePulse(lv_obj_t *o, bool on) {
+  State *S = st(o);
+  if (!S || S->s.closeR < 4) return;
+  const bool was = S->s.pulseClose;
+  S->s.pulseClose = on;
+  if (!on && !was) return;
+  const int r = S->s.closeR + 4;
+  invalidateRel(o, {S->s.cx - r, S->s.cy - r, S->s.cx + r, S->s.cy + r});
+}
 void setProgress(lv_obj_t *o, int pct) {
   State *S = st(o);
   if (!S) return;

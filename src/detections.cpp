@@ -105,9 +105,15 @@ void begin() {
   if (recent) recent->clear();
 }
 void report(Kind k, const uint8_t mac[6], int8_t dbm, uint8_t ch, uint8_t traits, uint8_t badges) {
-  // Hashing outside the critical section. The address itself is not kept.
-  const uint32_t id = privacy::macId(mac);
-  const uint16_t brg = bearing::fromMac(mac);
+  // A rotating address does not become its own device. The group id and the
+  // angle are fixed for (kind, access-point, badge class), so the creature
+  // window and the blip stay put when the address changes. The address itself
+  // is not kept. A globally unique address still uses the salted id and the
+  // indicative bearing.
+  const bool ap = (traits & traitBit(AP)) != 0;
+  const bool rnd = (badges & sig::RANDOM_ADDR) != 0;
+  const uint32_t id = rnd ? rotatingGroupId(k, ap, badges) : privacy::macId(mac);
+  const uint16_t brg = rnd ? rotatingGroupBearing(k, ap, badges) : bearing::fromMac(mac);
   const uint32_t now = millis();
   if (!table || !recent) return;  // begin() not called or out of memory at boot
   portENTER_CRITICAL(&mux);
@@ -125,6 +131,7 @@ void report(Kind k, const uint8_t mac[6], int8_t dbm, uint8_t ch, uint8_t traits
   }
   e.bearing = brg;
   e.badges |= badges;
+  e.traits |= traits;
   e.rssiQ4 = rssi::emaStep(e.rssiQ4, fresh, dbm);
   if (fresh) { e.trailN = 0; e.trailMs = now; }
   else if ((uint32_t)(now - e.trailMs) >= rssi::kTrailMs) {
@@ -138,7 +145,8 @@ void report(Kind k, const uint8_t mac[6], int8_t dbm, uint8_t ch, uint8_t traits
   const int u = rememberLocked(id, now, k == DRONE);
   recent->add(id, now);
   const uint8_t tags = e.badges & (sig::TRK | sig::META | sig::FLOCK);
-  if (u >= 0 && (k == DRONE || tags) && !(uniq[u].flags & kFlagLogged)) {
+  const bool skim = (e.badges & sig::SKIM) != 0;
+  if (u >= 0 && (k == DRONE || tags || skim) && !(uniq[u].flags & kFlagLogged)) {
     uniq[u].flags |= kFlagLogged;
     logLocked(e, now);
   }
@@ -152,7 +160,9 @@ Counts counts() {
   for (int i = 0; i < used; i++) {
     const Entry &e = table[i];
     if (now - e.lastSeen > kVisibleMs) continue;
-    if (e.kind == WIFI) c.wifi++; else if (e.kind == BLE) c.ble++; else c.drone++;
+    if (isAccessPoint(e)) c.wifi++;
+    else if (e.kind == BLE) c.ble++;
+    else if (e.kind == DRONE) c.drone++;
     if (e.badges & sig::TRK) c.trk++;
     if (e.badges & sig::META) c.meta++;
     if (e.badges & sig::FLOCK) c.flock++;
@@ -200,7 +210,7 @@ int snapshot(Entry *out, int max, Cat c) {
 }
 bool beepTarget(Cat c, bool hasPinned, uint32_t pinnedId, int8_t &dbm) {
   const uint32_t now = millis();
-  bool found = false;
+  bool found = false, pinnedSeen = false;
   int best = -128;
   if (!table) return false;
   portENTER_CRITICAL(&mux);
@@ -208,11 +218,16 @@ bool beepTarget(Cat c, bool hasPinned, uint32_t pinnedId, int8_t &dbm) {
     const Entry &e = table[i];
     if (now - e.lastSeen > kVisibleMs || !inCat(e, c)) continue;
     const int sm = smoothed(e);
-    if (hasPinned && e.id == pinnedId) { best = sm; found = true; break; }
-    if (e.kind == DRONE) continue;  // Wi-Fi / BLE only, unless pinned
+    if (hasPinned && e.id == pinnedId) {
+      pinnedSeen = true;
+      if (beepFollows(e, true)) { best = sm; found = true; }
+      break;  // a pinned SKIM contact does not fall through to another device
+    }
+    if (!beepFollows(e, false)) continue;
     if (!found || sm > best) { best = sm; found = true; }
   }
   portEXIT_CRITICAL(&mux);
+  if (pinnedSeen && !found) return false;
   dbm = (int8_t)best;
   return found;
 }

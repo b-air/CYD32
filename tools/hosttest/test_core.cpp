@@ -165,7 +165,10 @@ static void testPet() {
 static void testCategories() {
   det::Entry e{};
   e.kind = det::WIFI;
-  CHECK(det::inCat(e, det::CAT_ALL) && det::inCat(e, det::CAT_WIFI));
+  // A probe request is Wi-Fi but not an access point: ALL only, never WIFI.
+  CHECK(det::inCat(e, det::CAT_ALL) && !det::inCat(e, det::CAT_WIFI));
+  e.traits = det::traitBit(det::AP);
+  CHECK(det::inCat(e, det::CAT_WIFI) && det::isAccessPoint(e));
   CHECK(!det::inCat(e, det::CAT_BLE) && !det::inCat(e, det::CAT_RID) && !det::inCat(e, det::CAT_FLOCK));
   CHECK(!det::isTagged(e));
   e.badges = sig::FLOCK;
@@ -218,16 +221,57 @@ static void testSignatures() {
   const uint8_t metaMfg[] = {0xAB, 0x01, 0x00};
   CHECK(sig::ble(metaMfg, sizeof metaMfg, nullptr, 0, nullptr) & sig::META);
   const uint8_t flockMfg[] = {0xC8, 0x09, 0x00};
-  CHECK(sig::ble(flockMfg, sizeof flockMfg, nullptr, 0, nullptr) & sig::FLOCK);
-  CHECK(sig::ble(nullptr, 0, nullptr, 0, "Penguin-1234") & sig::FLOCK);
+  const uint8_t flockBle = sig::ble(flockMfg, sizeof flockMfg, nullptr, 0, nullptr);
+  CHECK((flockBle & sig::FLOCK) && (flockBle & sig::LOW_CONF));
+  const uint8_t penguin = sig::ble(nullptr, 0, nullptr, 0, "Penguin-1234");
+  CHECK((penguin & sig::FLOCK) && (penguin & sig::LOW_CONF));
   CHECK(sig::ble(nullptr, 0, nullptr, 0, "Pixel 8") == 0);
+  const uint16_t fdae = 0xFDAE, feaa = 0xFEAA;
+  const uint8_t lowTrk = sig::ble(nullptr, 0, &fdae, 1, nullptr);
+  CHECK((lowTrk & sig::TRK) && (lowTrk & sig::LOW_CONF));
+  CHECK((sig::ble(nullptr, 0, &samsung, 1, nullptr) & sig::LOW_CONF) == 0);
+  CHECK(sig::ble(nullptr, 0, &feaa, 1, nullptr) == 0);  // Eddystone, not a tracker
   const uint8_t flockOui[6] = {0xB4, 0x1E, 0x52, 1, 2, 3}, other[6] = {0x3C, 0x22, 0xFB, 1, 2, 3};
-  CHECK(sig::wifi(flockOui, nullptr, 0) & sig::FLOCK);
+  const uint8_t oui = sig::wifi(flockOui, nullptr, 0);
+  CHECK((oui & sig::FLOCK) && (oui & sig::LOW_CONF) == 0);
   CHECK(sig::wifi(other, nullptr, 0) == 0);
   const char *ss = "Flock-A1B2C3";
   CHECK(sig::wifi(other, (const uint8_t *)ss, (int)strlen(ss)) & sig::FLOCK);
   const char *home = "HomeNet";
   CHECK(sig::wifi(other, (const uint8_t *)home, (int)strlen(home)) == 0);
+  auto skim = [](const char *name) { return sig::ble(nullptr, 0, nullptr, 0, name); };
+  const uint8_t hc05 = skim("HC-05");
+  CHECK((hc05 & sig::SKIM) && (hc05 & sig::LOW_CONF) && (hc05 & sig::TRK) == 0);
+  CHECK(skim("HC-06") == 0);   // factory advertisement is "linvor", not this string
+  CHECK(skim("HC-03") == 0);   // no public source puts this string on the air
+  CHECK(skim("linvor") & sig::SKIM);
+  CHECK(skim("LINVOR") & sig::SKIM);
+  CHECK(skim("RN42") & sig::SKIM);
+  CHECK(skim("RN42-A1B2") & sig::SKIM);
+  CHECK(skim("BT04-A") & sig::SKIM);
+  CHECK(skim("RN420") == 0);
+  CHECK(skim("x-linvor") == 0);
+  CHECK(skim("linvorx") == 0);
+  CHECK(skim("prefix RN42") == 0);
+  const uint16_t spp = 0x1101;
+  const uint8_t sppB = sig::ble(nullptr, 0, &spp, 1, nullptr);
+  CHECK((sppB & sig::SKIM) && (sppB & sig::LOW_CONF));
+  det::Entry low{};
+  low.kind = det::BLE;
+  low.badges = sig::TRK | sig::LOW_CONF;
+  CHECK(!det::beepFollows(low, false) && det::beepFollows(low, true));
+  low.badges = sig::FLOCK | sig::LOW_CONF;
+  CHECK(!det::beepFollows(low, false) && det::beepFollows(low, true));
+  low.badges = sig::SKIM | sig::LOW_CONF;
+  CHECK(!det::beepFollows(low, false) && !det::beepFollows(low, true));
+  low.badges = sig::TRK;
+  CHECK(det::beepFollows(low, false));
+  const uint8_t rnd = sig::RANDOM_ADDR;
+  CHECK(det::rotatingGroupId(det::BLE, false, rnd) == det::rotatingGroupId(det::BLE, false, rnd));
+  CHECK(det::rotatingGroupBearing(det::BLE, false, rnd) == det::rotatingGroupBearing(det::BLE, false, rnd));
+  CHECK(det::rotatingGroupId(det::BLE, false, rnd) != det::rotatingGroupId(det::BLE, false, rnd | sig::TRK));
+  CHECK(det::rotatingGroupId(det::WIFI, true, rnd) != det::rotatingGroupId(det::WIFI, false, rnd));
+  CHECK(det::rotatingGroupBearing(det::WIFI, false, rnd) < 360);
 }
 
 int main() {

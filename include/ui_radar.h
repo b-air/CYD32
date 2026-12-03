@@ -36,6 +36,7 @@ struct Style {
   uint8_t boxW, lineW, underW;  // target box, sweep line and its G3 underlay
   bool sweep;                   // animated sweep (false: static scope, echoes at L3)
   bool keyTicks;                // 2 px G4 marks at 090 / 270 (StopWatch key tags)
+  bool pulseClose;              // blink the CLOSE ring (CYD attention: no speaker)
   int16_t closeR, veryCloseR;   // dotted CLOSE / VERY CLOSE rings (0 = none), see rssi_track.h
   int16_t rx, ry;               // ellipse radii; 0 keeps the circular rim (rx == ry == 0)
 };
@@ -58,6 +59,7 @@ constexpr int kMaxContacts = 32;
 lv_obj_t *create(lv_obj_t *parent, int x, int y, int w, int h, const Style &s);
 // sel: index of the contact that gets the target box, -1 = none.
 void setContacts(lv_obj_t *o, const Contact *c, int n, int sel);
+void setClosePulse(lv_obj_t *o, bool on);  // blink the dotted CLOSE ring
 void setProgress(lv_obj_t *o, int pct);  // rim progress arc, clockwise from 000; < 0 hides it
 void polar(int r, int brgDeg, int16_t &dx, int16_t &dy);  // bearing 0 = up, clockwise
 int bearingOf(int dx, int dy);                            // 0..359

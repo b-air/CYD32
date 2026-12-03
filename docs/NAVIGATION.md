@@ -8,7 +8,7 @@ screen (`ui::HOME`).
 The 4 tabs are **SONAR / DASH / CREA / MENU** (curved band on the StopWatch,
 bottom row on the CYD). DASH opens the dashboard (COUNTERS).
 
-MENU has the same 6 entries on both targets:
+MENU has the same 7 entries on both targets:
 
 | # | Entry | Opens |
 |---|---|---|
@@ -17,12 +17,16 @@ MENU has the same 6 entries on both targets:
 | 3 | WARDRIVE | StopWatch: RAM-only log. CYD: microSD export (phase 3, info screen) |
 | 4 | CREATURE | the creature (same as the CREA tab) |
 | 5 | BEEP | toggles the proximity beep; the entry shows BEEP ON / BEEP OFF |
-| 6 | OTA | LAN update: hold the button 3 s to open a session |
+| 6 | PRESENCE | presence screen (below); not a sonar mode |
+| 7 | OTA | LAN update: hold the button 3 s to open a session |
 
-StopWatch: six 60 deg sectors around a hub, SONAR at the top, then clockwise.
-CYD: 2 x 3 buttons. ABOUT (licence, version, source, Wi-Fi status, free RAM)
-is reached from the dashboard (StopWatch: the hub of the COUNTERS page or KEYB
-there; CYD: the ABOUT button at the top right of DASH).
+StopWatch: seven sectors around a hub, SONAR centred at the top, then clockwise.
+CYD: 2 columns of buttons. ABOUT (licence, version, source, radio, Wi-Fi status,
+free RAM) is reached from the dashboard (StopWatch: the hub of the COUNTERS
+page or KEYB there; CYD: the ABOUT button at the top right of DASH).
+
+Both boards say **2.4 GHz only**. Beacons are noted only on channels 1–14.
+There is no 5 GHz or 6 GHz radio on these two targets.
 
 ## Sonar modes
 
@@ -32,7 +36,7 @@ The sonar shows one category at a time. The mode only changes what is drawn
 | Mode | Shows |
 |---|---|
 | ALL | every visible device |
-| WIFI | Wi-Fi access points |
+| WIFI | Wi-Fi access points only (a probe request, often a phone, stays in ALL) |
 | BLE | BLE devices |
 | RID | Remote ID drones |
 | FLOCK | devices with the FLOCK badge |
@@ -42,10 +46,20 @@ The sonar shows one category at a time. The mode only changes what is drawn
 - Touch, both targets: swipe left on the scope = next mode, swipe right =
   previous mode (wraps around). A tap (no swipe) on a contact opens DEVICE
   DETAIL, as before.
-- StopWatch keys: on SONAR, **B long** = next mode, **A long** = previous mode.
+- CYD: a pill under the scope sets that mode directly (ALL WIFI BLE RID FLOCK
+  TRK META).
+- StopWatch: a tap on the MODE arc at the right rim (about bearing 90–128,
+  outside the scope) is the next mode. Short A and short B do not change the
+  mode (short A still steps the contact, short B still opens it). Long A is
+  back and long B is home, as on the other screens.
 - The current mode is shown on the HUD: `MODE` / `ALL` at the top left on the
   CYD, `< ALL >` under the title on the StopWatch. When the beep is on, `BEEP`
   (CYD, top right) or `BEEP ON` (StopWatch, lower left) is shown as well.
+- An attention line sits above the scope: the strongest TRK, FLOCK or Remote ID
+  contact, or the exact text `nothing notable`. With several notables it steps
+  to the next about every 4 seconds. On the CYD the CLOSE ring pulses while a
+  notable is showing, because that board has no speaker. The StopWatch does
+  not pulse that ring for the attention line.
 - The mode resets to ALL at each boot.
 
 ## Proximity beep
@@ -54,8 +68,10 @@ MENU > BEEP toggles it (off at boot). While it is on, the board beeps faster as
 the followed device gets closer:
 
 - followed device: the pinned contact (TRACK on DETAIL, A short on the
-  StopWatch SONAR) if it is still visible, otherwise the strongest non-drone
-  device in the current sonar mode;
+  StopWatch SONAR) if it is still visible and eligible, otherwise the strongest
+  eligible non-drone device in the current sonar mode. A low-confidence FLOCK
+  or TRK contact is eligible only while it is the pinned one. A SKIM contact
+  never beeps, even when pinned;
 - below -50 dBm (outside the CLOSE ring): silent; -50 dBm: one beep per
   second; -42 dBm (VERY CLOSE) and above: one beep every 150 ms; linear in
   between (`include/prox_beep.h`); 2.5 kHz, 30 ms;
@@ -71,8 +87,8 @@ the followed device gets closer:
 |---|---|
 | A short | next item on the screen (next contact clockwise on SONAR, next sector on MENU, next row on lists then the next dashboard page, next device on DETAIL); on CREATURE, toggle the focus between PET and FEED |
 | B short | select / open detail (SONAR: DEVICE DETAIL of the selected contact; MENU: open; lists: detail; DETAIL: TRACK; CREATURE: run the focused PET or FEED; COUNTERS page: ABOUT) |
-| A long (0.5 s) | SONAR: previous mode. Elsewhere: back (one step of the back stack, then SONAR) |
-| B long (0.5 s) | SONAR: next mode. Elsewhere: SONAR home, back stack cleared |
+| A long (0.5 s) | back (one step of the back stack, then SONAR), including on SONAR |
+| B long (0.5 s) | SONAR home, back stack cleared, including on SONAR |
 | A + B held | MENU (unchanged) |
 
 The captions stay at 310 deg (A) and 050 deg (B): "NEXT" and "SELECT", except on
@@ -94,20 +110,43 @@ badges (RND = random address). Lists are strongest first; LOG is the first
 sighting (uptime mm:ss) of each drone or badged device, newest first (24
 entries kept in RAM).
 
-Views: **WIFI**, **BLE**, **RID** (drones), **TAGGED** (TRK, META or FLOCK,
-drones excluded), **LOG**.
+Views: **WIFI** (access points), **BLE**, **RID** (each row says `RID frame`;
+there is no map until a position is decoded, and this firmware does not decode
+one), **TAGGED** (TRK, META or FLOCK, drones excluded), **LOG**, **SKIM**.
+
+SKIM is a queue inside DASH, not a seventh sonar mode. A BLE name already
+received, of the serial-module kind listed in [SIGNATURES.md](SIGNATURES.md),
+or UUID 0x1101 already present in that advertisement, enters the queue with
+the text `worth a look, not proof`. It does not beep. No Bluetooth inquiry
+is started. An overlay with no radio, or a cellular skimmer, stays invisible.
+FLOCK and TRK rows show high or low confidence (`HAUTE` / `BASSE`).
 
 - CYD, one screen: a two-line summary (W / B / RID / TRK / META / FLK counts,
-  devices in the last 3 minutes and in 24 h), the ABOUT button, a 5-button
-  view bar (WIFI / BLE / RID / TAGGED / LOG) and up to 9 rows. Tap a row:
+  devices in the last 3 minutes and in 24 h), the ABOUT button, a 6-button
+  view bar (WIFI / BLE / RID / TAGGED / LOG / SKIM) and up to 9 rows. Tap a row:
   DEVICE DETAIL (a LOG row opens only if that device is still listed).
-- StopWatch, 6 pages: COUNTERS (Wi-Fi / BLE / RID gauges, TRK / META / FLOCK
-  counts, 3 min and 24 h totals, ABOUT hub), then WIFI, BLE, RID, TAGGED and
-  LOG (7 rows each). Swipe left / right = next / previous page; tap the title
-  = next page; tap a row = DEVICE DETAIL. Keys: see above.
+- StopWatch, 7 pages: COUNTERS (Wi-Fi / BLE / RID gauges, TRK / META / FLOCK
+  counts, 3 min and 24 h totals, ABOUT hub), then WIFI, BLE, RID, TAGGED, LOG
+  and SKIM (7 rows each). Swipe left / right = next / previous page; tap the
+  title = next page; tap a row = DEVICE DETAIL. Keys: see above.
 
 The sonar modes and the dashboard views are the only category selectors:
 there is no separate tracker or drone screen.
+
+## PRESENCE
+
+MENU > PRESENCE opens its own screen. It is not a sonar mode. The radio locks
+to the strongest beacon on a 2.4 GHz channel (1–14) and reads CSI from OFDM
+frames already in the air (promiscuous, HT-LTF only). No association, no ping,
+no transmit. The banner is exactly `CALM`, `MOTION` or
+`NOT ENOUGH FRAMES`. About 15 seconds still learns an empty room before
+movement is called. Touch stays available (BACK, and on the StopWatch long A
+goes back). The CYD has no PSRAM: sonar and BLE stop while the screen is open,
+NimBLE is released before the small CSI summary is allocated, and the board
+does not reboot if the largest free block is already enough. The ring pulses
+on `MOTION` (no speaker). The StopWatch has PSRAM but still stops the
+Bluetooth scan so the channel stays fixed; the speaker sounds on `MOTION`
+only when BEEP is already armed.
 
 ## Creature
 

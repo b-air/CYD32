@@ -8,6 +8,24 @@ The firmware is receive-only in every build. The repository is public: the
 release links work without signing in to GitHub.
 Install steps: [docs/INSTALL.md](docs/INSTALL.md).
 
+## Unreleased
+
+- Sonar stays the home view. An attention line above it shows the strongest
+  TRK, FLOCK or Remote ID contact, or `nothing notable`. On the CYD the CLOSE
+  ring pulses while a notable is showing.
+- WIFI mode and the Wi-Fi counter keep access points. Probe requests stay in
+  ALL. Rotating addresses share one stable slot per kind and badge class, so
+  they do not grow the creature or jump its angle.
+- Both boards say `2.4 GHz only`.
+- CYD mode pills. On the StopWatch, short A and short B no longer change mode;
+  the next mode is a touch arc. Long A is back and long B is home, on SONAR too.
+- FLOCK and TRK show high or low confidence. A beep follows low confidence only
+  when that contact is pinned. Remote ID rows say `RID frame`; there is no map.
+- SKIM is a queue inside DASH, not a sonar mode, and it does not beep. Reviewed
+  names only (see docs/SIGNATURES.md and docs/squachwatch-v1.51.1.md).
+- PRESENCE is its own screen: CSI from frames already in the air, no transmit,
+  no reboot.
+
 ## v0.2.0-test7 — 30 Nov 2026 (commit `b834095c04fd`, #25, #26, #28–#31)
 
 Unsigned. Install over USB first; later updates can use the LAN OTA session.

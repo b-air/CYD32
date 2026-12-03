@@ -17,6 +17,7 @@
 #include "hw.h"
 #include "ota_portal.h"
 #include "ota_wifi.h"
+#include "presence.h"
 #include "privacy.h"
 #include "scanner.h"
 #include "ui_layout.h"
@@ -357,7 +358,7 @@ void refreshStatus() {
   if (statusBand) {
     // "W!" in red when the Wi-Fi scanner failed to start (same slot as "2.4G").
     const bool wFail = scanner::wifiFailed();
-    lv_label_set_text(statusBand, wFail ? "W!" : scanner::wifiActive() ? "2.4G" : "BLE");
+    lv_label_set_text(statusBand, wFail ? "W!" : scanner::wifiActive() ? "2.4 GHz only" : "BLE");
     lv_obj_set_style_text_color(statusBand, C(wFail ? COL_HIT : CYD32_SONAR_G3), 0);
   }
   if (statusBat) {
@@ -463,10 +464,10 @@ void styleChrome() {
     lv_obj_remove_flag(statusBand, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(statusBat, LV_OBJ_FLAG_HIDDEN);
   }
-  // Status ("2.4G  87%") centred under the title on every screen.
+  // Status ("2.4 GHz only" and the battery) under the title on every screen.
   const int sy = phosphor ? 98 : 58;
-  lv_obj_align(statusBand, LV_ALIGN_TOP_MID, -26, sy);
-  lv_obj_align(statusBat, LV_ALIGN_TOP_MID, 26, sy);
+  lv_obj_align(statusBand, LV_ALIGN_TOP_MID, -36, sy);
+  lv_obj_align(statusBat, LV_ALIGN_TOP_MID, 108, sy);
   lv_obj_set_style_text_color(statusBat, C(CYD32_SONAR_G3), 0);
   lv_obj_invalidate(frame);
   lv_obj_invalidate(tabbar);
@@ -492,9 +493,9 @@ void btnTick(lv_timer_t *) {
       if (cur != ui::OTA) ui::show(ui::MENU);
       return;
     }
-    // On the SONAR the long presses step the sonar mode (B: next, A: previous).
-    if (cur == ui::SONAR) stepSonarMode(aHold ? -1 : 1);
-    else if (aHold) goBack();
+    // Mode changes are a touch arc on the scope. Short A / B never change it,
+    // and a long press is back / home here too.
+    if (aHold) goBack();
     else goHome();
     return;
   }
@@ -639,9 +640,17 @@ void onScopeRelease(lv_event_t *) {
   lv_indev_get_point(lv_indev_active(), &p);
   const int mx = p.x - pressPt.x, my = p.y - pressPt.y;
   const int ax = mx < 0 ? -mx : mx, ay = my < 0 ? -my : my;
+  const int dx = p.x - CX, dy = p.y - CY;
+  const int r2 = dx * dx + dy * dy;
+  const int brg = radar::bearingOf(dx, dy);
+  // Next mode is the touch arc on the right rim (bearing 90..128), not a key.
+  if (ax < 18 && ay < 18 && brg >= 90 && brg <= 128 && r2 > 155 * 155 && r2 < 210 * 210) {
+    stepSonarMode(1);
+    return;
+  }
   if (ax > 40 && ax * 2 > ay * 3) { stepSonarMode(mx < 0 ? 1 : -1); return; }
   if (ax > 14 || ay > 14 || !sonarRc) return;
-  const int x = p.x - CX, y = p.y - CY;
+  const int x = dx, y = dy;
   int best = -1, bd = 30 * 30;
   for (int i = 0; i < sonarN; i++) {
     const int dx = sonarRc[i].dx - x, dy = sonarRc[i].dy - y, d = dx * dx + dy * dy;
@@ -651,6 +660,9 @@ void onScopeRelease(lv_event_t *) {
   selectEntry(sonarEnt[best]);
   ui::show(ui::DETAILS);
 }
+lv_obj_t *attnLbl = nullptr, *modeArc = nullptr;
+uint32_t attnSince = 0;
+int attnIdx = 0;
 void buildSonar() {
   radarObj = radar::create(content, 0, 0, CYD32_SCREEN_W, CYD32_SCREEN_H, swStyle(ui::SONAR));
   txt("SONAR  RX ONLY", &lv_font_montserrat_18, CYD32_SONAR_G4, 72);
@@ -667,10 +679,28 @@ void buildSonar() {
   hudSel2 = label(content, "", &lv_font_montserrat_16, CYD32_SONAR_G3);
   lv_obj_align(hudSel2, LV_ALIGN_TOP_RIGHT, -112, 306);
   txt("ANGLE INDICATIVE", &lv_font_montserrat_16, CYD32_SONAR_G2, 334);
-  // Sonar mode (ALL / WIFI / BLE / RID / FLOCK / TRK / META): swipe the scope,
-  // or hold B (next) / hold A (previous). Display and beep filter only.
+  // Sonar mode: swipe the scope, or tap the MODE arc on the right. Keys do not
+  // change the mode. Display and beep filter only.
   hudMode = label(content, "", &lv_font_montserrat_16, CYD32_SONAR_G4);
   lv_obj_align(hudMode, LV_ALIGN_TOP_MID, 0, 120);
+  attnLbl = label(content, "nothing notable", &lv_font_montserrat_16, CYD32_SONAR_G4);
+  lv_obj_set_width(attnLbl, 220);
+  lv_obj_set_style_text_align(attnLbl, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_align(attnLbl, LV_ALIGN_TOP_MID, 0, 168);
+  // Touch arc: next sonar mode. Not clickable itself; onScopeRelease hit-tests it.
+  modeArc = lv_arc_create(content);
+  lv_obj_set_size(modeArc, 400, 400);
+  lv_obj_center(modeArc);
+  lv_arc_set_bg_angles(modeArc, 0, 38);  // LVGL 0 = bearing 90, clockwise toward the tab band
+  lv_obj_set_style_arc_width(modeArc, 16, LV_PART_MAIN);
+  lv_obj_set_style_arc_color(modeArc, C(CYD32_SONAR_G3), LV_PART_MAIN);
+  lv_obj_remove_style(modeArc, nullptr, LV_PART_KNOB);
+  lv_obj_remove_style(modeArc, nullptr, LV_PART_INDICATOR);
+  lv_obj_remove_flag(modeArc, LV_OBJ_FLAG_CLICKABLE);
+  int16_t ax, ay;
+  radar::polar(176, 108, ax, ay);
+  lv_obj_t *ml = label(content, "MODE", &lv_font_montserrat_14, CYD32_SONAR_G4);
+  lv_obj_set_pos(ml, CX + ax - 18, CY + ay - 8);
   hudBeep = label(content, "BEEP ON", &lv_font_montserrat_16, CYD32_SONAR_G3);
   lv_obj_set_pos(hudBeep, 112, 284);
   lv_obj_add_flag(radarObj, LV_OBJ_FLAG_CLICKABLE);
@@ -739,6 +769,16 @@ void refreshSonar() {
   lv_label_set_text(hudR, t);
   snprintf(t, sizeof t, "< %s >", det::catName(det::sonarCat()));
   lv_label_set_text(hudMode, t);
+  det::Entry ranked[8];
+  const int allN = gSnap ? det::snapshot(gSnap, det::kMax) : 0;
+  const int nAtt = uic::rankNotable(gSnap, allN, ranked, 8);
+  const det::Entry *attn = uic::attentionAt(ranked, nAtt, nowMs, attnSince, attnIdx);
+  char line[40];
+  uic::attentionText(attn, line, sizeof line);
+  if (attnLbl) {
+    lv_label_set_text(attnLbl, line);
+    lv_obj_set_style_text_color(attnLbl, C(attn && attn->kind == det::DRONE ? CYD32_SONAR_DRONE : CYD32_SONAR_G4), 0);
+  }
   lv_obj_set_style_text_color(hudMode, C(det::sonarCat() == det::CAT_ALL ? CYD32_SONAR_G3 : CYD32_SONAR_G4), 0);
   if (beep::enabled()) lv_obj_remove_flag(hudBeep, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_add_flag(hudBeep, LV_OBJ_FLAG_HIDDEN);
@@ -751,7 +791,8 @@ void refreshSonar() {
     snprintf(t, sizeof t, "%s %s%s", tag, uic::kindName(e.kind), sm >= rssi::kCloseDbm ? " CLOSE" : "");
     lv_label_set_text(hudSel, t);
     lv_obj_set_style_text_color(hudSel, C(drone ? CYD32_SONAR_DRONE : CYD32_SONAR_G4), 0);
-    if (e.kind == det::WIFI) snprintf(t, sizeof t, "CH %u  %dDBM", e.channel, sm);
+    if (drone) snprintf(t, sizeof t, "RID frame");
+    else if (e.kind == det::WIFI) snprintf(t, sizeof t, "%s CH%u  %d", det::isAccessPoint(e) ? "AP" : "CLI", e.channel, sm);
     else snprintf(t, sizeof t, "%dDBM  %03u", sm, (unsigned)e.bearing);
     lv_label_set_text(hudSel2, t);
   } else {
@@ -819,10 +860,15 @@ void refreshDetails() {
   uic::badgeStr(selEnt.badges, tags, sizeof tags, true);
   char ch[12] = "";
   if (selEnt.kind == det::WIFI) snprintf(ch, sizeof ch, "  CH %u", selEnt.channel);
-  snprintf(buf, sizeof buf,
-           "%s%s\nRSSI %d  AVG %d dBm\nANGLE %03u (indicative)\nTAGS %s\nID %s  %lu s ago",
-           drone ? "REMOTE ID" : uic::kindName(selEnt.kind), ch, selEnt.rssi, sm, (unsigned)selEnt.bearing, tags[0] ? tags : "-", id,
-           (unsigned long)((nowMs - selEnt.lastSeen) / 1000));
+  if (drone) {
+    snprintf(buf, sizeof buf, "RID frame\nRSSI %d  AVG %d dBm\nTAGS %s\nID %s  %lu s ago", selEnt.rssi, sm, tags[0] ? tags : "-", id,
+             (unsigned long)((nowMs - selEnt.lastSeen) / 1000));
+  } else {
+    snprintf(buf, sizeof buf,
+             "%s%s\nRSSI %d  AVG %d dBm\nANGLE %03u (indicative)\nTAGS %s\nID %s  %lu s ago",
+             det::isAccessPoint(selEnt) ? "WIFI AP" : uic::kindName(selEnt.kind), ch, selEnt.rssi, sm, (unsigned)selEnt.bearing,
+             tags[0] ? tags : "-", id, (unsigned long)((nowMs - selEnt.lastSeen) / 1000));
+  }
   lv_label_set_text(detBody, buf);
   if (!histLast || nowMs - histLast >= 1000) {
     histLast = nowMs;
@@ -1445,19 +1491,26 @@ void buildEvolution() {
 // their rounded caps drew as overlapping blobs that hid the labels). Idle =
 // G1 fill + G2 outline + G4 text, selected = G4 fill + BG text, same language
 // as the curved tab band. SONAR is centred at the top, clockwise from there.
-constexpr int kMenuR0 = 76, kMenuR1 = 158, kMenuGapDeg = 3, kMenuSpan = 360 / uic::kMenuN;
+constexpr int kMenuR0 = 76, kMenuR1 = 158, kMenuGapDeg = 3;
 lv_obj_t *menuObj;
 int wedgeAt(int x, int y) {
   const int dx = x - CX, dy = y - CY;
   const int r2 = dx * dx + dy * dy;
   if (r2 < (kMenuR0 - 16) * (kMenuR0 - 16) || r2 > (kMenuR1 + 6) * (kMenuR1 + 6)) return -1;
-  return ((radar::bearingOf(dx, dy) + kMenuSpan / 2) / kMenuSpan) % uic::kMenuN;
+  const int n = uic::kMenuN;
+  const float half = 180.f / (float)n;
+  int idx = (int)((radar::bearingOf(dx, dy) + half) * (float)n / 360.f);
+  if (idx >= n) idx = 0;
+  if (idx < 0) idx = 0;
+  return idx;
 }
 void drawMenu(lv_event_t *e) {
   lv_layer_t *L = lv_event_get_layer(e);
+  const float span = 360.f / (float)uic::kMenuN;
   for (int i = 0; i < uic::kMenuN; i++) {
     const bool on = i == menuSel;
-    const int lo = i * kMenuSpan - kMenuSpan / 2 + kMenuGapDeg / 2, hi = i * kMenuSpan + kMenuSpan / 2 - (kMenuGapDeg + 1) / 2;
+    const int lo = (int)(i * span - span / 2.f + kMenuGapDeg / 2.f);
+    const int hi = (int)(i * span + span / 2.f - (kMenuGapDeg + 1) / 2.f);
     lv_draw_arc_dsc_t a;
     lv_draw_arc_dsc_init(&a);
     a.center.x = CX; a.center.y = CY;
@@ -1487,8 +1540,8 @@ void drawMenu(lv_event_t *e) {
     }
     // Labels sit a little further out at the top and bottom, where the
     // sector is widest horizontally further from the hub.
-    const int b = i * kMenuSpan;
-    const bool vert = b == 0 || b == 180;
+    const int b = (int)(i * span + 0.5f) % 360;
+    const bool vert = b < 12 || (b > 168 && b < 192);
     int16_t tx, ty;
     radar::polar(vert ? (kMenuR0 + kMenuR1) / 2 + 6 : (kMenuR0 + kMenuR1) / 2 + 3, b, tx, ty);
     lv_draw_label_dsc_t ld;
@@ -1558,7 +1611,7 @@ void buildMenu() {
 // title = next page (swipe right = previous); KEYB short or a tap on a row =
 // DEVICE DETAIL (KEYB on COUNTERS = ABOUT).
 constexpr int kDashPages = 1 + uic::V_COUNT;
-const char *kDashName[kDashPages] = {"COUNTERS", "WIFI", "BLE", "RID", "TAGGED", "LOG"};
+const char *kDashName[kDashPages] = {"COUNTERS", "WIFI", "BLE", "RID", "TAGGED", "LOG", "SKIM"};
 constexpr int kRowY0 = 100, kRowH = 27, kRowW = 236;
 det::LogEvt rowLog[kRows];
 void buildRows() {
@@ -1615,8 +1668,9 @@ void fillRows(uic::View v) {
     uic::tag4(x.id, tag);
     uic::badgeStr(x.badges, tags, sizeof tags);
     const int sm = det::smoothed(x);
-    if (x.kind == det::WIFI) snprintf(t, sizeof t, "%s  %d  CH%u  %s", tag, sm, x.channel, tags);
-    else if (x.kind == det::DRONE) snprintf(t, sizeof t, "%s  %d  RID  ANG %03u", tag, sm, (unsigned)x.bearing);
+    if (v == uic::V_SKIM) snprintf(t, sizeof t, "%s  worth a look, not proof", tag);
+    else if (x.kind == det::DRONE) snprintf(t, sizeof t, "%s  %d  RID frame", tag, sm);
+    else if (x.kind == det::WIFI) snprintf(t, sizeof t, "%s  %d  %s CH%u  %s", tag, sm, det::isAccessPoint(x) ? "AP" : "CLI", x.channel, tags);
     else snprintf(t, sizeof t, "%s  %d  %s", tag, sm, tags[0] ? tags : (x.badges & sig::RANDOM_ADDR) ? "RND" : "BLE");
     lv_label_set_text(rowLbl[i], t);
     lv_obj_set_style_text_color(rowLbl[i], C(x.kind == det::DRONE ? COL_DRONE : i == rowSel ? CYD32_SONAR_G5 : COL_TEXT), 0);
@@ -1627,8 +1681,8 @@ void fillRows(uic::View v) {
   } else {
     lv_obj_add_flag(rowBox, LV_OBJ_FLAG_HIDDEN);
   }
-  static const char *const kNone[uic::V_COUNT] = {"NO WI-FI DEVICE", "NO BLE DEVICE", "NO DRONE IN RANGE",
-                                                  "NO TRACKER, META OR FLOCK", ""};
+  static const char *const kNone[uic::V_COUNT] = {"NO WI-FI ACCESS POINT", "NO BLE DEVICE", "NO DRONE IN RANGE",
+                                                  "NO TRACKER, META OR FLOCK", "", "RIEN A REGARDER"};
   lv_label_set_text(emptyLbl, rowN ? "" : kNone[v]);
 }
 // Open the device of row i (a log row only if that device is still listed).
@@ -1752,6 +1806,7 @@ void buildAbout() {
   snprintf(t, sizeof t,
            "CYD32 passive RF sonar (RX only)\n"
            "Version %s\nCommit %s\nLicence %s\nTarget %s\n"
+           "Radio 2.4 GHz only\n"
            "OTA unsigned, LAN only\n%s\n"
            "ABSOLUTELY NO WARRANTY.",
            CYD32_VERSION, CYD32_COMMIT, CYD32_LICENSE, CYD32_TARGET,
@@ -1853,13 +1908,14 @@ void doSelect() {
   }
 }
 
+lv_obj_t *presBanner = nullptr, *presSub = nullptr, *presRing = nullptr;
 void clearContent() {
   feed::stop();  // its objects live in content
   freeCreature();
   lv_obj_clean(content);
   if (fxTimer) { lv_timer_delete(fxTimer); fxTimer = nullptr; }
   radarObj = bootLogo = bootTitle = scanLine = bootLoad = nullptr;
-  hudW = hudB = hudR = hudSel = hudSel2 = hudMode = hudBeep = wdRecDot = nullptr;
+  hudW = hudB = hudR = hudSel = hudSel2 = hudMode = hudBeep = wdRecDot = attnLbl = modeArc = nullptr;
   detBody = aboutWifi = nullptr;
   otaToken = otaInfo = otaMsg = otaPct = otaConfirm = otaClose = nullptr;
   wdTimerLbl = wdRecLbl = creaImg = creaInfo = flash = menuObj = nullptr;
@@ -1869,6 +1925,40 @@ void clearContent() {
   memset(rowLbl, 0, sizeof rowLbl);
   sonarN = 0;
   memset(bootMsg, 0, sizeof bootMsg);
+  presBanner = presSub = presRing = nullptr;
+}
+void onPresenceBack(lv_event_t *) { goBack(); }
+void buildPresence() {
+  txt("PRESENCE", &lv_font_montserrat_18, CYD32_SONAR_G4, 78);
+  presBanner = label(content, "NOT ENOUGH FRAMES", &lv_font_montserrat_18, CYD32_SONAR_G4);
+  lv_obj_set_width(presBanner, 280);
+  lv_obj_set_style_text_align(presBanner, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_align(presBanner, LV_ALIGN_TOP_MID, 0, 118);
+  presSub = label(content, "", &lv_font_montserrat_16, CYD32_SONAR_G3);
+  lv_obj_align(presSub, LV_ALIGN_TOP_MID, 0, 150);
+  txt("2.4 GHz only", &lv_font_montserrat_14, CYD32_SONAR_G3, 178);
+  presRing = lv_arc_create(content);
+  lv_obj_set_size(presRing, 150, 150);
+  lv_obj_align(presRing, LV_ALIGN_CENTER, 0, 20);
+  lv_arc_set_bg_angles(presRing, 0, 360);
+  lv_obj_set_style_arc_width(presRing, 10, LV_PART_MAIN);
+  lv_obj_set_style_arc_color(presRing, C(CYD32_SONAR_G2), LV_PART_MAIN);
+  lv_obj_remove_style(presRing, nullptr, LV_PART_KNOB);
+  lv_obj_remove_style(presRing, nullptr, LV_PART_INDICATOR);
+  lv_obj_remove_flag(presRing, LV_OBJ_FLAG_CLICKABLE);
+  button(content, "BACK", CX - 50, 330, 100, 44, onPresenceBack, nullptr, CYD32_SONAR_G4);
+  presence::start();
+}
+void refreshPresence() {
+  if (!presBanner) return;
+  const presence::View v = presence::poll(nowMs);
+  lv_label_set_text(presBanner, presence::bannerText(v.banner));
+  lv_obj_set_style_text_color(presBanner, C(v.banner == presence::MOTION ? CYD32_SONAR_G5 : CYD32_SONAR_G4), 0);
+  char s[48];
+  if (!v.channel) snprintf(s, sizeof s, "no beacon");
+  else if (v.learnLeftS) snprintf(s, sizeof s, "CH %u   %us", (unsigned)v.channel, (unsigned)v.learnLeftS);
+  else snprintf(s, sizeof s, "CH %u", (unsigned)v.channel);
+  lv_label_set_text(presSub, s);
 }
 }  // namespace
 
@@ -1884,6 +1974,7 @@ void begin() {
   show(BOOT);
 }
 void show(Screen s) {
+  if (cur == PRESENCE && s != PRESENCE) presence::stop();
   if (cur != s && !navBack) pushBack(cur);
   if (s == BEEP) { beep::toggle(); if (menuObj) lv_obj_invalidate(menuObj); return; }  // MENU action
   if (s != DETAILS && s != COUNTERS) rowSel = 0;
@@ -1908,6 +1999,7 @@ void show(Screen s) {
     case COUNTERS: buildCounters(); break;
     case EVOLUTION: buildEvolution(); break;
     case BEEP: break;
+    case PRESENCE: buildPresence(); break;
   }
   refresh();
 }
@@ -1922,6 +2014,7 @@ void refresh() {
     case OTA: refreshOta(); break;
     case COUNTERS: refreshCounters(); break;
     case ABOUT: refreshAbout(); break;
+    case PRESENCE: refreshPresence(); break;
     default: break;
   }
 }
