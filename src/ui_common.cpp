@@ -87,8 +87,8 @@ const det::Entry *attentionAt(const det::Entry *ranked, int n, uint32_t now, uin
 }
 void attentionText(const det::Entry *e, char *out, size_t n) {
   if (!out || !n) return;
-  if (!e) { snprintf(out, n, "rien de notable"); return; }
-  if (e->kind == det::DRONE) { snprintf(out, n, "trame RID"); return; }
+  if (!e) { snprintf(out, n, "nothing notable"); return; }
+  if (e->kind == det::DRONE) { snprintf(out, n, "RID frame"); return; }
   char tag[5];
   tag4(e->id, tag);
   const char *conf = (e->badges & sig::LOW_CONF) ? "basse" : "haute";

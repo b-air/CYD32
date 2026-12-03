@@ -7,7 +7,7 @@
 #include <stdint.h>
 namespace presence {
 enum Banner : uint8_t { CALME = 0, MOUVEMENT, PEU_DE_TRAMES };
-const char *bannerText(Banner b);  // "CALME" / "MOUVEMENT" / "PAS ASSEZ DE TRAMES"
+const char *bannerText(Banner b);  // "CALM" / "MOVEMENT" / "NOT ENOUGH FRAMES"
 struct View {
   Banner banner;
   uint8_t channel;      // locked beacon channel, 0 when there is nothing to lock to

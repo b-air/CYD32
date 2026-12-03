@@ -56,7 +56,7 @@ The sonar shows one category at a time. The mode only changes what is drawn
   CYD, `< ALL >` under the title on the StopWatch. When the beep is on, `BEEP`
   (CYD, top right) or `BEEP ON` (StopWatch, lower left) is shown as well.
 - An attention line sits above the scope: the strongest TRK, FLOCK or Remote ID
-  contact, or the exact text `rien de notable`. With several notables it steps
+  contact, or the exact text `nothing notable`. With several notables it steps
   to the next about every 4 seconds. On the CYD the CLOSE ring pulses while a
   notable is showing, because that board has no speaker. The StopWatch does
   not pulse that ring for the attention line.
@@ -110,14 +110,14 @@ badges (RND = random address). Lists are strongest first; LOG is the first
 sighting (uptime mm:ss) of each drone or badged device, newest first (24
 entries kept in RAM).
 
-Views: **WIFI** (access points), **BLE**, **RID** (each row says `trame RID`;
+Views: **WIFI** (access points), **BLE**, **RID** (each row says `RID frame`;
 there is no map until a position is decoded, and this firmware does not decode
 one), **TAGGED** (TRK, META or FLOCK, drones excluded), **LOG**, **SKIM**.
 
 SKIM is a queue inside DASH, not a seventh sonar mode. A BLE name already
 received, of the serial-module kind listed in [SIGNATURES.md](SIGNATURES.md),
 or UUID 0x1101 already present in that advertisement, enters the queue with
-the text `à regarder, pas une preuve`. It does not beep. No Bluetooth inquiry
+the text `worth a look, not proof`. It does not beep. No Bluetooth inquiry
 is started. An overlay with no radio, or a cellular skimmer, stays invisible.
 FLOCK and TRK rows show high or low confidence (`HAUTE` / `BASSE`).
 
@@ -138,14 +138,14 @@ there is no separate tracker or drone screen.
 MENU > PRESENCE opens its own screen. It is not a sonar mode. The radio locks
 to the strongest beacon on a 2.4 GHz channel (1–14) and reads CSI from OFDM
 frames already in the air (promiscuous, HT-LTF only). No association, no ping,
-no transmit. The banner is exactly `CALME`, `MOUVEMENT` or
-`PAS ASSEZ DE TRAMES`. About 15 seconds still learns an empty room before
+no transmit. The banner is exactly `CALM`, `MOVEMENT` or
+`NOT ENOUGH FRAMES`. About 15 seconds still learns an empty room before
 movement is called. Touch stays available (BACK, and on the StopWatch long A
 goes back). The CYD has no PSRAM: sonar and BLE stop while the screen is open,
 NimBLE is released before the small CSI summary is allocated, and the board
 does not reboot if the largest free block is already enough. The ring pulses
-on `MOUVEMENT` (no speaker). The StopWatch has PSRAM but still stops the
-Bluetooth scan so the channel stays fixed; the speaker sounds on `MOUVEMENT`
+on `MOVEMENT` (no speaker). The StopWatch has PSRAM but still stops the
+Bluetooth scan so the channel stays fixed; the speaker sounds on `MOVEMENT`
 only when BEEP is already armed.
 
 ## Creature

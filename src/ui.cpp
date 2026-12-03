@@ -361,7 +361,7 @@ void buildSonar() {
   constexpr int kLegend = 172 - kTop;
   stageLabel("2,4 GHz seulement", &lv_font_unscii_8, CYD32_SONAR_G4, LV_ALIGN_TOP_LEFT, 5, kLegend);
   stageLabel("ANGLE INDICATIVE", &lv_font_unscii_8, CYD32_SONAR_G2, LV_ALIGN_TOP_LEFT, 5, kLegend + 10);
-  attnLbl = stageLabel("rien de notable", &lv_font_unscii_8, CYD32_SONAR_G4, LV_ALIGN_TOP_MID, 0, 1);
+  attnLbl = stageLabel("nothing notable", &lv_font_unscii_8, CYD32_SONAR_G4, LV_ALIGN_TOP_MID, 0, 1);
   lv_obj_set_width(attnLbl, 200);
   lv_obj_set_style_text_align(attnLbl, LV_TEXT_ALIGN_CENTER, 0);
   // Mode pills. The scope stays the home view; a pill selects a mode directly.
@@ -437,7 +437,7 @@ void refreshSonar() {
     snprintf(t, sizeof t, "SEL %s%s", tag, sm >= rssi::kCloseDbm ? " CLOSE" : "");
     lv_label_set_text(hudSel[0], t);
     lv_obj_set_style_text_color(hudSel[0], C(drone ? CYD32_SONAR_DRONE : CYD32_SONAR_G4), 0);
-    if (drone) snprintf(t, sizeof t, "trame RID");
+    if (drone) snprintf(t, sizeof t, "RID frame");
     else if (e.kind == det::WIFI) snprintf(t, sizeof t, "%s CH%u", det::isAccessPoint(e) ? "WIFI" : "CLI", e.channel);
     else snprintf(t, sizeof t, "BLE");
     lv_label_set_text(hudSel[1], t);
@@ -906,7 +906,7 @@ void refreshDetails() {
   if (selEnt.kind == det::WIFI) snprintf(ch, sizeof ch, "CH %u", selEnt.channel);
   if (drone) {
     snprintf(t, sizeof t,
-             "trame RID\nRSSI   %d dBm  (avg %d)\nTAGS   %s\nID     %s  (salted per boot)\nSEEN   %lu s ago",
+             "RID frame\nRSSI   %d dBm  (avg %d)\nTAGS   %s\nID     %s  (salted per boot)\nSEEN   %lu s ago",
              selEnt.rssi, sm, tags[0] ? tags : "-", id, (unsigned long)((nowMs - selEnt.lastSeen) / 1000));
   } else {
     snprintf(t, sizeof t,
@@ -966,11 +966,11 @@ void rowText(const det::Entry &x, char *t, size_t cap) {
   privacy::idToStr(x.id, id);
   id[6] = 0;
   if (dashView == uic::V_SKIM) {
-    snprintf(t, cap, "%s  à regarder, pas une preuve", id);
+    snprintf(t, cap, "%s  worth a look, not proof", id);
     return;
   }
   if (x.kind == det::DRONE) {
-    snprintf(t, cap, "%s trame RID %4d dBm", id, det::smoothed(x));
+    snprintf(t, cap, "%s RID frame %4d dBm", id, det::smoothed(x));
     return;
   }
   if (x.kind == det::WIFI) snprintf(ch, sizeof ch, "ch%u", x.channel);
@@ -1192,7 +1192,7 @@ void begin() {
 }
 lv_obj_t *presBanner = nullptr, *presSub = nullptr, *presRing = nullptr;
 void buildPresence() {
-  presBanner = label(content, "PAS ASSEZ DE TRAMES", &lv_font_montserrat_16, CYD32_SONAR_G4);
+  presBanner = label(content, "NOT ENOUGH FRAMES", &lv_font_montserrat_16, CYD32_SONAR_G4);
   lv_obj_set_width(presBanner, 300);
   lv_obj_set_style_text_align(presBanner, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_align(presBanner, LV_ALIGN_TOP_MID, 0, 6);

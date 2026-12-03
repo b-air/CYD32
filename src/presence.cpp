@@ -57,9 +57,9 @@ extern "C" void cyd32PresenceCsi(void *, wifi_csi_info_t *data) {
 }
 namespace presence {
 const char *bannerText(Banner b) {
-  if (b == MOUVEMENT) return "MOUVEMENT";
-  if (b == CALME) return "CALME";
-  return "PAS ASSEZ DE TRAMES";
+  if (b == MOUVEMENT) return "MOVEMENT";
+  if (b == CALME) return "CALM";
+  return "NOT ENOUGH FRAMES";
 }
 void stop() {
   if (!running && !ws) return;

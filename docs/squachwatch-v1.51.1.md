@@ -15,11 +15,11 @@ public facts only. No SquachWatch source was copied into this AGPL tree.
   releases NimBLE before it allocates a small CSI summary, and it does not
   reboot when the largest free block is already big enough. It also does not
   reboot when the block is not big enough: the screen stays on
-  "PAS ASSEZ DE TRAMES".
+  "NOT ENOUGH FRAMES".
 - **OUI `B4:1E:52` and the Flock SSIDs** already listed in
   [SIGNATURES.md](SIGNATURES.md). Nothing from the 49-prefix list was added.
 - **An alert queue that does not freeze the screen.** The attention line shows
-  one notable contact (strongest TRK, FLOCK or Remote ID, or "rien de notable").
+  one notable contact (strongest TRK, FLOCK or Remote ID, or "nothing notable").
   When several are visible it moves on after about 4 seconds. The log keeps
   the first sighting of each.
 
@@ -46,7 +46,7 @@ public facts only. No SquachWatch source was copied into this AGPL tree.
 ## What this firmware does with that
 
 PRESENCE is its own screen (MENU), not another sonar mode. The banner is
-CALME, MOUVEMENT, or PAS ASSEZ DE TRAMES. About 15 seconds still learns an
-empty room before movement is called. The CYD pulses a ring on MOUVEMENT
+CALM, MOVEMENT, or NOT ENOUGH FRAMES. About 15 seconds still learns an
+empty room before movement is called. The CYD pulses a ring on MOVEMENT
 (no speaker). The StopWatch speaks only when BEEP is already armed, and its
 touch stays on. Both boards stop the Bluetooth scan while the channel is locked.

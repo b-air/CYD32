@@ -683,7 +683,7 @@ void buildSonar() {
   // change the mode. Display and beep filter only.
   hudMode = label(content, "", &lv_font_montserrat_16, CYD32_SONAR_G4);
   lv_obj_align(hudMode, LV_ALIGN_TOP_MID, 0, 120);
-  attnLbl = label(content, "rien de notable", &lv_font_montserrat_16, CYD32_SONAR_G4);
+  attnLbl = label(content, "nothing notable", &lv_font_montserrat_16, CYD32_SONAR_G4);
   lv_obj_set_width(attnLbl, 220);
   lv_obj_set_style_text_align(attnLbl, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_align(attnLbl, LV_ALIGN_TOP_MID, 0, 168);
@@ -791,7 +791,7 @@ void refreshSonar() {
     snprintf(t, sizeof t, "%s %s%s", tag, uic::kindName(e.kind), sm >= rssi::kCloseDbm ? " CLOSE" : "");
     lv_label_set_text(hudSel, t);
     lv_obj_set_style_text_color(hudSel, C(drone ? CYD32_SONAR_DRONE : CYD32_SONAR_G4), 0);
-    if (drone) snprintf(t, sizeof t, "trame RID");
+    if (drone) snprintf(t, sizeof t, "RID frame");
     else if (e.kind == det::WIFI) snprintf(t, sizeof t, "%s CH%u  %d", det::isAccessPoint(e) ? "AP" : "CLI", e.channel, sm);
     else snprintf(t, sizeof t, "%dDBM  %03u", sm, (unsigned)e.bearing);
     lv_label_set_text(hudSel2, t);
@@ -861,7 +861,7 @@ void refreshDetails() {
   char ch[12] = "";
   if (selEnt.kind == det::WIFI) snprintf(ch, sizeof ch, "  CH %u", selEnt.channel);
   if (drone) {
-    snprintf(buf, sizeof buf, "trame RID\nRSSI %d  AVG %d dBm\nTAGS %s\nID %s  %lu s ago", selEnt.rssi, sm, tags[0] ? tags : "-", id,
+    snprintf(buf, sizeof buf, "RID frame\nRSSI %d  AVG %d dBm\nTAGS %s\nID %s  %lu s ago", selEnt.rssi, sm, tags[0] ? tags : "-", id,
              (unsigned long)((nowMs - selEnt.lastSeen) / 1000));
   } else {
     snprintf(buf, sizeof buf,
@@ -1668,8 +1668,8 @@ void fillRows(uic::View v) {
     uic::tag4(x.id, tag);
     uic::badgeStr(x.badges, tags, sizeof tags);
     const int sm = det::smoothed(x);
-    if (v == uic::V_SKIM) snprintf(t, sizeof t, "%s  à regarder, pas une preuve", tag);
-    else if (x.kind == det::DRONE) snprintf(t, sizeof t, "%s  %d  trame RID", tag, sm);
+    if (v == uic::V_SKIM) snprintf(t, sizeof t, "%s  worth a look, not proof", tag);
+    else if (x.kind == det::DRONE) snprintf(t, sizeof t, "%s  %d  RID frame", tag, sm);
     else if (x.kind == det::WIFI) snprintf(t, sizeof t, "%s  %d  %s CH%u  %s", tag, sm, det::isAccessPoint(x) ? "AP" : "CLI", x.channel, tags);
     else snprintf(t, sizeof t, "%s  %d  %s", tag, sm, tags[0] ? tags : (x.badges & sig::RANDOM_ADDR) ? "RND" : "BLE");
     lv_label_set_text(rowLbl[i], t);
@@ -1930,7 +1930,7 @@ void clearContent() {
 void onPresenceBack(lv_event_t *) { goBack(); }
 void buildPresence() {
   txt("PRESENCE", &lv_font_montserrat_18, CYD32_SONAR_G4, 78);
-  presBanner = label(content, "PAS ASSEZ DE TRAMES", &lv_font_montserrat_18, CYD32_SONAR_G4);
+  presBanner = label(content, "NOT ENOUGH FRAMES", &lv_font_montserrat_18, CYD32_SONAR_G4);
   lv_obj_set_width(presBanner, 280);
   lv_obj_set_style_text_align(presBanner, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_align(presBanner, LV_ALIGN_TOP_MID, 0, 118);

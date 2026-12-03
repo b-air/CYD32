@@ -47,7 +47,7 @@ low-confidence contact only when that contact is pinned.
 SKIM is a low-confidence hint that a BLE advertisement already received looks
 like a serial-port module. It does not beep, it does not start a Bluetooth
 inquiry, and it is not a seventh sonar mode. The dashboard SKIM queue shows
-the line "à regarder, pas une preuve". An overlay with no radio, and a
+the line "worth a look, not proof". An overlay with no radio, and a
 cellular skimmer, stay invisible.
 
 Public re-check (same rule as the table above: a name is encoded only when a
