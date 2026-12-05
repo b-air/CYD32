@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 CYD32 contributors
+# gitleaks config: default rules + a rule for real-looking MAC addresses.
+# Documentation/test values are allowlisted; anything else needs a review.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "mac-address"
+description = "Hardware MAC address (possible personal device identifier)"
+regex = '''(?i)\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b'''
+keywords = [":", "-"]
+tags = ["privacy", "mac"]
+
+[[rules.allowlists]]
+description = "Documentation and test values"
+regexTarget = "match"
+regexes = [
+  '''(?i)^aa[:-]bb[:-]cc[:-]dd[:-]ee[:-]ff$''',
+  '''(?i)^11[:-]22[:-]33[:-]44[:-]55[:-]66$''',
+  '''(?i)^00[:-]00[:-]00[:-]00[:-]00[:-]00$''',
+  '''(?i)^ff[:-]ff[:-]ff[:-]ff[:-]ff[:-]ff$''',
+  '''(?i)^01[:-]23[:-]45[:-]67[:-]89[:-]ab$''',
+  '''(?i)^de[:-]ad[:-]be[:-]ef[:-][0-9a-f]{2}[:-][0-9a-f]{2}$''',
+  '''(?i)^02[:-]00[:-]00[:-]00[:-]00[:-][0-9a-f]{2}$''',
+]

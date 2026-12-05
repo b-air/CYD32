@@ -144,6 +144,11 @@ jobs:
       - name: Passive-only guard
         run: scripts/guard.sh
 
+  # G5 (SecOps 05/12): gitleaks and denylist never execute code or read config from
+  # the PR head. A second checkout of the BASE commit (`trusted/`, pinned SHA) provides
+  # the scripts, .gitleaks.toml and .gitleaksignore; the PR tree is only data.
+  # Bootstrap: on the PR that introduces a trusted file, the base does not have it
+  # yet, so that check runs in its previous form (noted in the step output).
   gitleaks:
     runs-on: ubuntu-24.04
     permissions:
@@ -154,6 +159,13 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Checkout trusted base (scripts and gitleaks config)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: trusted
+          persist-credentials: false
+          fetch-depth: 1
       # C9: no Cursor hooks, MCP servers or rules may enter the repo (a self-hosted
       # Cursor worker would run them). Runs in every event, drafts included. Allowing
       # a .cursor/ path means editing this workflow, which a token without the
@@ -166,15 +178,41 @@ jobs:
             exit 1
           fi
           echo "No .cursor/ path in the tree."
-      - name: gitleaks (pinned binary, checksum verified)
+      - name: No new inline gitleaks allow comment (G5)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          n=$(git diff --no-color --no-ext-diff "$BASE_SHA" "$HEAD_SHA" -- | grep -c '^+.*gitleaks[:]allow' || true)
+          if [ "$n" -gt 0 ]; then echo "::error::$n added line(s) with an inline gitleaks allow comment (review needed)"; exit 1; fi
+          echo "No added gitleaks allow comment."
+      - name: gitleaks (pinned binary, checksum verified, trusted config)
         env:
           GL_VER: 8.30.1
           GL_SHA: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
         run: |
+          cd "$RUNNER_TEMP"
           curl -fsSL -o gl.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GL_VER}/gitleaks_${GL_VER}_linux_x64.tar.gz"
           echo "${GL_SHA}  gl.tgz" | sha256sum -c -
           tar -xzf gl.tgz gitleaks
-          ./gitleaks git --redact --no-banner -v .
+          cd "$GITHUB_WORKSPACE"
+          # gitleaks also reads .gitleaks.toml / .gitleaksignore from the scanned
+          # directory: drop the PR's copies (the history scan does not need them).
+          rm -f .gitleaks.toml .gitleaksignore
+          args=(git --redact --no-banner -v)
+          if [ -f trusted/.gitleaks.toml ]; then args+=(--config trusted/.gitleaks.toml)
+          else echo "::notice::trusted/.gitleaks.toml not on the base yet: default rules (bootstrap)"; fi
+          if [ -f trusted/.gitleaksignore ]; then args+=(--gitleaks-ignore-path trusted/.gitleaksignore); fi
+          "$RUNNER_TEMP/gitleaks" "${args[@]}" .
+      # G5: no EXIF/XMP/GPS metadata in tracked images (stdlib script from the base).
+      - name: Image metadata (EXIF/GPS, trusted script)
+        run: |
+          if [ ! -f trusted/scripts/image-metadata-check.py ]; then
+            echo "::warning::trusted/scripts/image-metadata-check.py not on the base yet: check not run (bootstrap, first PR only)"
+            exit 0
+          fi
+          python3 trusted/scripts/image-metadata-check.py
 
   denylist:
     runs-on: ubuntu-24.04
@@ -186,23 +224,33 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Checkout trusted base (deny-list scripts)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: trusted
+          persist-credentials: false
+          fetch-depth: 1
+      # The secret never reaches code from the PR: only trusted/scripts run here.
+      # Output: counts and file paths only, never a matched value (no set -x).
+      # Triggers are pull_request/push/schedule/dispatch only (no pull_request_target):
+      # a fork PR gets no secret and this job FAILS (G5: never skip).
       - name: Deny-list check (list comes from a secret, matches never printed)
         env:
           DENYLIST_B64: ${{ secrets.DENYLIST_B64 }}
-          IS_MAIN: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ -z "$DENYLIST_B64" ]; then
-            if [ "$IS_MAIN" = "true" ]; then echo "::error::DENYLIST_B64 secret is required on main"; exit 1; fi
-            echo "::warning::DENYLIST_B64 not available (fork PR or not configured): deny-list check skipped"; exit 0
+            echo "::error::DENYLIST_B64 not available (fork PR or not configured): deny-list check cannot run"; exit 1
           fi
           umask 077
           list="$RUNNER_TEMP/dl.txt"
           trap 'rm -f "$list"' EXIT
           printf '%s' "$DENYLIST_B64" | base64 -d > "$list"
+          unset DENYLIST_B64
           # PRs: the PR's own commits (head SHA, not GitHub's synthetic merge commit). Pushes to main / manual runs: the FULL history (authors, committers, messages).
           if [ -n "$BASE_SHA" ]; then export DENYLIST_GIT_RANGE="$BASE_SHA..$HEAD_SHA"; else export DENYLIST_GIT_RANGE="HEAD"; fi
-          rc=0; scripts/denylist-check.sh "$list" || rc=$?
+          rc=0; bash trusted/scripts/denylist-check.sh "$list" || rc=$?
           rm -f "$list"
           exit $rc
