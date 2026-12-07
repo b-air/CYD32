@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 CYD32 contributors
+#
+# Full 40-character commit SHAs skipped by the denylist *metadata* scan
+# (author, committer, and message only). Tracked file contents are still
+# scanned. One SHA per line; # starts a comment. Only an exact full SHA
+# is accepted (no prefixes or patterns). An invalid line fails the check.
+# Each SHA must exist and be an ancestor of HEAD; otherwise the check
+# warns. Changes to this file in a pull request are reported loudly;
+# the copy used in CI is the one on the trusted base (takes effect
+# after merge).
+#
+# already public, history kept by owner decision 2026-12-06
+0330f15ebbbd23dd3b3d81262730770a728a64f8
