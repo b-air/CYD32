@@ -80,7 +80,13 @@ flash until NVS reuses the page. Only a full flash erase
 - Replay: every node start adds 1 to an epoch kept in NVS and written before
   the first frame; the tag covers magic, epoch and counter. The receiver
   accepts only strictly increasing (epoch, counter) pairs and keeps the last
-  epoch of each node in NVS (written only when it changes). At LINK start the
+  epoch of each node in NVS (written only when it changes, from the main loop,
+  never from the Wi-Fi task). A new epoch marks the link live only after it is
+  stored; a failed write is retried and nothing goes live meanwhile.
+  Residual risk: the link is one-way (the receiver sends no challenge), so an
+  epoch the receiver never stored can be replayed once, e.g. frames recorded
+  while the receiver was off or out of range, or lost to a power cut before
+  the write. After the first replay that epoch is used up. At LINK start the
   stored epoch counts as used up: **after restarting LINK, restart NODE on
   each node** (hold `NODE` again) or the receiver shows `NO NODE SIGNAL`.
 - CSI from a spoofed address: the receiver reads CSI from any frame that
