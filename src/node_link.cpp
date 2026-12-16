@@ -12,6 +12,8 @@
 // The only module that transmits on purpose. Rules (see docs/NODE-LINK.md):
 //  - started by a gesture only, never at boot;
 //  - EU country table (channels 1-13), 2.4 GHz only, power capped at 20 dBm;
+//  - receive path: the sender address is checked against the whitelist
+//    before anything else; unknown frames are dropped without a copy;
 //  - no frame, CSI or RSSI value is stored; NVS holds keys only.
 namespace {
 using namespace cydlink;
@@ -30,6 +32,19 @@ uint8_t peer[6] = {};
 uint8_t nodeLmk[kKeyLen] = {};
 uint32_t seq = 0, lastTx = 0, sent = 0, sendErr = 0;
 
+// Receiver role. Written only while ESP-NOW is down; read by the Wi-Fi task.
+link_store::Node wl[kMaxNodes];
+volatile uint8_t wlN = 0;
+volatile uint32_t lastSeq[kMaxNodes];
+volatile uint32_t authMs[kMaxNodes];
+
+int indexOf(const uint8_t mac[6]) {
+  const uint8_t n = wlN;
+  for (uint8_t i = 0; i < n && i < kMaxNodes; i++)
+    if (memcmp(wl[i].mac, mac, 6) == 0) return i;
+  return -1;
+}
+
 bool beatTag(const uint8_t lmk[kKeyLen], uint32_t s, uint8_t out[kTagLen]) {
   uint8_t msg[8], mac[32];
   memcpy(msg, kBeatMagic, 4);
@@ -39,6 +54,36 @@ bool beatTag(const uint8_t lmk[kKeyLen], uint32_t s, uint8_t out[kTagLen]) {
   link_crypto::wipe(mac, sizeof mac);
   return true;
 }
+
+void handleRecv(const uint8_t *mac, const uint8_t *data, int len) {
+  if (!mac || !data || len <= 0) return;
+  if (st == node_link::RX) {
+    const int i = indexOf(mac);  // whitelist first: anything else is dropped here
+    if (i < 0 || len != (int)sizeof(Beat)) return;
+    Beat b;
+    memcpy(&b, data, sizeof b);
+    uint8_t want[kTagLen];
+    // Counters restart when a node is switched on again: after 3 s of silence
+    // the next authenticated beat resynchronises the counter.
+    const uint32_t now = millis();
+    const bool resync = !authMs[i] || (uint32_t)(now - authMs[i]) > 3 * kFreshMs;
+    if (memcmp(b.magic, kBeatMagic, 4) != 0 || (!resync && b.seq <= lastSeq[i]) || !beatTag(wl[i].lmk, b.seq, want) ||
+        !link_crypto::equal(want, b.tag, kTagLen))
+      return;
+    lastSeq[i] = b.seq;
+    authMs[i] = now ? now : 1;
+    return;
+  }
+  // Nothing else is read.
+}
+
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
+void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
+  if (info) handleRecv(info->src_addr, data, len);
+}
+#else
+void onRecv(const uint8_t *mac, const uint8_t *data, int len) { handleRecv(mac, data, len); }
+#endif
 
 // HT20 MCS0 so every node frame carries an HT-LTF the receiver can read as
 // CSI (ESP-NOW defaults to 1 Mbit/s DSSS, which has none).
@@ -86,11 +131,13 @@ bool radioUp() {
   esp_wifi_get_mac(WIFI_IF_STA, self);
   if (esp_now_init() != ESP_OK) return fail("esp-now init");
   nowUp = true;
+  esp_now_register_recv_cb(onRecv);
   return true;
 }
 
 void radioDown() {
   if (nowUp) {
+    esp_now_unregister_recv_cb();
     esp_now_deinit();
     nowUp = false;
   }
@@ -140,8 +187,37 @@ State startNode() {
   return st;
 }
 
+State startReceiver() {
+  stop();
+  uint8_t pmk[kKeyLen];
+  link_store::Node tmp[kMaxNodes];
+  const uint8_t n = link_store::loadReceiver(pmk, tmp);
+  if (!n) {
+    st = NOT_PAIRED;
+    return st;
+  }
+  memcpy(wl, tmp, sizeof tmp);
+  link_crypto::wipe(tmp, sizeof tmp);
+  for (uint8_t i = 0; i < kMaxNodes; i++) { lastSeq[i] = 0; authMs[i] = 0; }
+  bool ok = radioUp();
+  if (ok && esp_now_set_pmk(pmk) != ESP_OK) ok = fail("pmk");
+  link_crypto::wipe(pmk, sizeof pmk);
+  for (uint8_t i = 0; ok && i < n; i++) ok = addPeer(wl[i].mac, wl[i].lmk);
+  if (!ok) {
+    if (st != FAILED) fail("peer");
+    radioDown();
+    link_crypto::wipe(wl, sizeof wl);
+    return st;
+  }
+  wlN = n;  // the whitelist goes live last
+  st = RX;
+  return st;
+}
+
 void stop() {
+  wlN = 0;
   radioDown();
+  link_crypto::wipe(wl, sizeof wl);
   link_crypto::wipe(nodeLmk, sizeof nodeLmk);
   st = OFF;
 }
@@ -162,6 +238,7 @@ View view() {
   v.st = st;
   v.channel = st == OFF || st == NOT_PAIRED ? 0 : kChannel;
   v.dbm = dbmSet;
+  v.nodes = wlN;
   v.sent = sent;
   v.sendErr = sendErr;
   v.err = err;
@@ -169,4 +246,14 @@ View view() {
   return v;
 }
 
+int whitelistIndex(const uint8_t mac[6]) {
+  if (st != RX || !mac) return -1;
+  return indexOf(mac);
+}
+
+bool linkFresh(int idx, uint32_t now) {
+  if (st != RX || idx < 0 || idx >= (int)wlN) return false;
+  const uint32_t t = authMs[idx];
+  return t && (uint32_t)(now - t) <= kFreshMs;
+}
 }

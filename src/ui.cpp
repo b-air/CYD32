@@ -1226,6 +1226,7 @@ void buildPresence() {
   lv_obj_remove_style(presRing, nullptr, LV_PART_INDICATOR);
   lv_obj_remove_flag(presRing, LV_OBJ_FLAG_CLICKABLE);
   button(content, "BACK", 2, 146, 58, 32, onBack, nullptr, CYD32_SONAR_G4);
+  holdButton("LINK", 64, presence::G_LINK, CYD32_SONAR_G4);
   holdButton("NODE", 128, presence::G_NODE, CYD32_COL_AMBER);
   presence::start();
 }

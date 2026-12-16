@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 extern "C" void cyd32PresenceCsi(void *, wifi_csi_info_t *data);
+extern "C" void cyd32PresenceLinkCsi(void *, wifi_csi_info_t *data);
 namespace {
 // The summary is a few dozen bytes. SquachWatch rebooted the CYD when Bluetooth
 // left only ~9 KB contiguous, which is too small for a full CSI matrix. This
@@ -29,7 +30,7 @@ struct Ws {
   bool learned;
   uint32_t learnT0;
 };
-// Slot 0 is AMBIENT; the other slots are for per-node links.
+// Slot 0 is AMBIENT; LINK uses one slot per whitelisted node.
 Ws *ws = nullptr;
 volatile int16_t amp[kSlots] = {};
 volatile uint32_t frames[kSlots] = {};
@@ -141,6 +142,16 @@ void startAmbient() {
   listening = csiOn(&cyd32PresenceCsi);
 }
 
+void startLink() {
+  endMode();
+  mode = presence::LINK;
+  channel = 0;
+  if (!hold()) return;
+  if (node_link::startReceiver() != node_link::RX) return;
+  channel = cydlink::kChannel;
+  listening = csiOn(&cyd32PresenceLinkCsi);
+}
+
 void startNode() {
   endMode();
   mode = presence::NODE;
@@ -160,12 +171,26 @@ extern "C" void cyd32PresenceCsi(void *, wifi_csi_info_t *data) {
   frames[0]++;
   lastAmpMs[0] = millis();
 }
+// LINK: the sender address is checked against the paired-node whitelist
+// before the CSI buffer is read; any other frame is dropped right here.
+extern "C" void cyd32PresenceLinkCsi(void *, wifi_csi_info_t *data) {
+  if (!data) return;
+  const int i = node_link::whitelistIndex(data->mac);
+  if (i < 0 || i >= kSlots) return;
+  bool ok;
+  const int16_t a = csiMean(data, ok);
+  if (!ok) return;
+  amp[i] = a;
+  frames[i]++;
+  lastAmpMs[i] = millis();
+}
 
 namespace presence {
 const char *bannerText(Banner b) {
   switch (b) {
     case MOTION: return "MOTION";
     case CALM: return "CALM";
+    case NO_NODE: return "NO NODE SIGNAL";
     case NOT_PAIRED: return "NOT PAIRED";
     case NODE_TX: return "NODE ON AIR";
     case LINK_FAIL: return "LINK ERROR";
@@ -193,6 +218,7 @@ void start() {
 void gesture(Gesture g) {
   if (!running) return;
   switch (g) {
+    case G_LINK: if (mode == LINK) startAmbient(); else startLink(); break;
     case G_NODE: if (mode == NODE) startAmbient(); else startNode(); break;
   }
 }
@@ -213,7 +239,26 @@ View poll(uint32_t now) {
     }
     return v;
   }
-  {
+  if (mode == LINK) {
+    const node_link::View n = node_link::view();
+    v.nodes = n.nodes;
+    if (n.st == node_link::NOT_PAIRED) { v.banner = NOT_PAIRED; return v; }
+    if (n.st != node_link::RX || !listening || !ws) { v.banner = LINK_FAIL; return v; }
+    // Our own node supplies the frames: no NOT ENOUGH FRAMES on this path.
+    v.banner = NO_NODE;
+    bool moving = false;
+    for (uint8_t i = 0; i < n.nodes && i < kSlots; i++) {
+      v.frames += frames[i];
+      const uint32_t seen = lastAmpMs[i];
+      if (!node_link::linkFresh(i, now) || !seen || (uint32_t)(now - seen) > kQuietMs) continue;
+      v.live++;
+      bool m = false;
+      step(ws[i], amp[i], now, v, m);
+      moving = moving || m;
+    }
+    if (!v.live) return v;
+    v.banner = moving ? MOTION : CALM;  // a node still learning reads CALM
+  } else {
     v.learnLeftS = 15;
     if (!listening || !ws) return v;
     const uint32_t seen = lastAmpMs[0];
@@ -241,6 +286,11 @@ void subText(const View &v, char *out, size_t n) {
         snprintf(out, n, "CH%u %ddBm %02X:%02X:%02X:%02X:%02X:%02X", (unsigned)v.channel, (int)v.dbm, v.mac[0], v.mac[1], v.mac[2],
                  v.mac[3], v.mac[4], v.mac[5]);
       else snprintf(out, n, v.banner == NOT_PAIRED ? "not paired" : "node off");
+      return;
+    case LINK:
+      if (v.banner == NOT_PAIRED) snprintf(out, n, "no node paired");
+      else if (v.learnLeftS) snprintf(out, n, "LINK %u/%u   %us", (unsigned)v.live, (unsigned)v.nodes, (unsigned)v.learnLeftS);
+      else snprintf(out, n, "LINK %u/%u  CH %u", (unsigned)v.live, (unsigned)v.nodes, (unsigned)v.channel);
       return;
     default:
       if (!v.channel) snprintf(out, n, "no beacon");
