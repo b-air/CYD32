@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # SPDX-FileCopyrightText: 2026 CYD32 contributors
 # Passive-only guard: fails if firmware sources contain transmit/offensive code.
+# One opt-in exception: the node link (ESP-NOW, off at boot, gesture only).
+# Every ESP-NOW call and every transmit-power setting must stay in
+# src/node_link.cpp, and its power cap must stay at 20 dBm or less.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 dirs=(src include lib)
@@ -31,6 +34,22 @@ check "BLE advertising (IDF)" 'esp_ble_gap_start_advertising|esp_ble_gap_config_
 check "promiscuous data payloads" 'WIFI_PROMIS_FILTER_MASK_ALL|WIFI_PKT_DATA' "${dirs[@]}"
 data_hits=$(grep -rnlE --include='*.c' --include='*.cpp' --include='*.h' --include='*.hpp' --include='*.ino' --include='*.S' --include='*.s' --include='*.inc' 'WIFI_PROMIS_FILTER_MASK_DATA' "${dirs[@]}" 2>/dev/null | grep -vx 'src/scanner.cpp' || true)
 if [[ -n "$data_hits" ]]; then echo "::error::forbidden (promiscuous DATA filter outside scanner.cpp) in: $(echo $data_hits)"; fail=1; fi
+# Node link: ESP-NOW and TX power only inside src/node_link.cpp (the one
+# transmitting module); no raw frame transmit there either (checked above).
+only_in() {  # $1 description, $2 regex, $3 the one allowed file
+  local hits
+  hits=$(grep -rnlE --include='*.c' --include='*.cpp' --include='*.h' --include='*.hpp' --include='*.ino' --include='*.S' --include='*.s' --include='*.inc' -- "$2" "${dirs[@]}" 2>/dev/null | grep -vx "$3" || true)
+  if [[ -n "$hits" ]]; then echo "::error::forbidden ($1 outside $3) in: $(echo $hits)"; fail=1; fi
+}
+only_in "ESP-NOW" 'esp_now_|espnow' src/node_link.cpp
+only_in "transmit power" 'esp_wifi_set_max_tx_power|setTxPower|WIFI_POWER_' src/node_link.cpp
+cap=$(grep -oE 'kTxDbmCap = [0-9]+' include/link_proto.h 2>/dev/null | grep -oE '[0-9]+$' || true)
+if [[ -z "$cap" || "$cap" -gt 20 ]]; then echo "::error::node TX power cap missing or above 20 dBm (include/link_proto.h)"; fail=1; fi
+grep -q 'static_assert(kTxDbm >= 2 && kTxDbm <= kTxDbmCap' include/link_proto.h 2>/dev/null || { echo "::error::node TX power static_assert missing (include/link_proto.h)"; fail=1; }
+grep -q 'static_assert(kChannel >= 1 && kChannel <= 13' include/link_proto.h 2>/dev/null || { echo "::error::link channel static_assert (EU 1-13) missing (include/link_proto.h)"; fail=1; }
+# Raw CSI / RSSI never reach flash, SD or the network: no storage or socket API
+# in the presence and node link code (NVS keys go through src/link_store.cpp).
+check "storage or network in presence/link" 'Preferences|nvs_|LittleFS|SPIFFS|SD\.|fopen|HTTPClient|WiFiClient|WiFiUDP|esp_http_client|lwip/sockets' src/presence.cpp src/node_link.cpp include/presence.h include/node_link.h
 check "active BLE scan"     'setActiveScan\(\s*true' "${dirs[@]}"
 check "WiGLE upload"        'wigle' "${dirs[@]}"
 wd=$(find src include lib -iname '*wardriv*' 2>/dev/null)
