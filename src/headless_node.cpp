@@ -100,11 +100,13 @@ void loop() {
   node_link::loop(now);
   node_link::View v = node_link::view();
   // No screen to show the code: once exactly one receiver answered, the node
-  // keeps listening kSettleMs (or until the window is about to close) so that a
-  // second receiver still aborts the pairing; only then it saves and goes on air.
+  // keeps listening a full kSettleMs so that a second receiver still aborts the
+  // pairing; only then it saves and goes on air. No shortcut near the end of
+  // the window: with less than kSettleMs left, the window closes first and the
+  // pairing fails (node_link times it out), nothing is saved.
   if (v.st == node_link::PAIR_CONFIRM && v.role == cydlink::ROLE_NODE) {
     if (!confirmSince) confirmSince = now ? now : 1;
-    if ((uint32_t)(now - confirmSince) >= kSettleMs || v.pairLeftS <= 1) {
+    if ((uint32_t)(now - confirmSince) >= kSettleMs) {
       confirmSince = 0;
       if (node_link::confirmPairing() && node_link::startNode() == node_link::TX) report("paired, on air");
       else { wifiDown(); redUntil = now + 3000; report("pairing failed"); }

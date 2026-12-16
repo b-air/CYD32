@@ -69,8 +69,9 @@ different build. Rebuild and retest after a PlatformIO package update.
    hold `PAIR` again on each device to save the keys. If they differ, do
    nothing: the window closes and nothing is saved.
 4. A headless node has no screen: once exactly one receiver answered, it keeps
-   listening 2.5 s (or until the window closes); a second receiver in that
-   time aborts the pairing. Then it saves the keys and goes on air.
+   listening 2.5 s; a second receiver in that time aborts the pairing. Then it
+   saves the keys and goes on air. If less than 2.5 s of the window is left,
+   the pairing fails and nothing is saved: start it again.
 
 `WIPE` (4 s hold; 12 s on BOOT for a headless node) removes every link key and epoch of that device from NVS
 (`Preferences::clear`). This is a logical erase: the old bytes can stay in
