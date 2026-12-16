@@ -15,14 +15,14 @@ to detect movement on that fixed path. A quiet room no longer means
 | Role | Boards | What it sends |
 | --- | --- | --- |
 | Receiver (LINK) | CYD, StopWatch | Only 802.11 link-layer ACKs to its paired nodes |
-| Node (NODE) | CYD, StopWatch | 20 encrypted frames per second to its receiver |
+| Node (NODE) | CYD, StopWatch, ESP32-C5 (`esp32c5-node`, headless) | 20 encrypted frames per second to its receiver |
 | Pairing (PAIR) | all | Public-key frames, only during a 30 s window |
 
 ## Rules built into the firmware
 
 - **Off at boot.** Nothing is sent until you start it with a gesture: a long
-  hold (1.5 s) on `NODE`, `LINK` or `PAIR` on the PRESENCE screen.
-  Leaving PRESENCE stops the link.
+  hold (1.5 s) on `NODE`, `LINK` or `PAIR` on the PRESENCE screen, or a
+  long press on BOOT on a headless node. Leaving PRESENCE stops the link.
 - **Whitelist first.** The receiver checks the sender address against its
   paired nodes before it reads anything else (`src/node_link.cpp`,
   `src/presence.cpp`). Other frames are dropped on the spot; nothing of them
@@ -36,30 +36,40 @@ to detect movement on that fixed path. A quiet room no longer means
 - **No raw data stored or sent.** CSI and RSSI are reduced to one number in
   RAM. Nothing goes to flash, SD or the network.
 - **EU radio settings.** Country `EU`, channels 1-13, link channel 6 by
-  default, 2.4 GHz only (dual-band chips are forced to 2.4 GHz). Node
+  default, 2.4 GHz only (the dual-band ESP32-C5 is forced to 2.4 GHz). Node
   power 8 dBm by default, hard cap 20 dBm (`include/link_proto.h`,
   checked at compile time and by `scripts/guard.sh`).
 - **One transmitting module.** Every ESP-NOW call and every power setting is in
   `src/node_link.cpp`; `scripts/guard.sh` fails the build otherwise.
 
+## Headless ESP32-C5 node
+
+Build `pio run -e esp32c5-node` (ESP32-C5-DevKitC-1). BOOT (GPIO28):
+2 s = on/off, 6 s = pair, 12 s = wipe. The RGB LED blinks green on air,
+blue while pairing, red on error or when not paired.
+
 ## Pairing
 
 1. Open PRESENCE on both devices. On the future node, hold `NODE` (it shows
    `NOT PAIRED`), then hold `PAIR`. On the receiver, hold `PAIR`.
+   A headless node: hold BOOT 6 s (LED blinks blue).
 2. Within 30 s each device sends an ephemeral X25519 public key. Both compute
    the same secret; the receiver sends its PMK wrapped under that secret.
 3. Both screens show `CODE 123456`. **Compare the two codes.** If they match,
    hold `PAIR` again on each device to save the keys. If they differ, do
    nothing: the window closes and nothing is saved.
+4. A headless node has no screen: it saves the keys on its own when exactly one
+   receiver answered (two answers abort), then goes on air.
 
-`WIPE` (4 s hold) erases every link key of
+`WIPE` (4 s hold; 12 s on BOOT for a headless node) erases every link key of
 that device.
 
 ### What pairing does not protect against
 
 - During the 30 s window an attacker in radio range could run a
-  man-in-the-middle. Comparing the 6-digit codes on both screens defeats it; a second
-  answering device aborts the pairing.
+  man-in-the-middle. Comparing the 6-digit codes defeats it on two screens; a
+  headless node cannot compare, so only the receiver's check and the
+  "exactly one answer" rule protect it.
 - Keys sit in NVS without flash encryption: someone holding the device can
   read them. Use `WIPE` before giving a device away.
 - The link reveals that two devices talk (addresses, timing), not what they
