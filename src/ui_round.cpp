@@ -1928,6 +1928,22 @@ void clearContent() {
   presBanner = presSub = presRing = nullptr;
 }
 void onPresenceBack(lv_event_t *) { goBack(); }
+// Node link actions are long holds (presence::holdMs), never a tap.
+void onPresHold(lv_event_t *e) {
+  static uint32_t t0 = 0;
+  static bool fired = false;
+  const lv_event_code_t code = lv_event_get_code(e);
+  if (code == LV_EVENT_PRESSED) { t0 = lv_tick_get(); fired = false; return; }
+  if (code != LV_EVENT_PRESSING || fired) return;
+  const auto g = (presence::Gesture)(intptr_t)lv_event_get_user_data(e);
+  if (lv_tick_elaps(t0) < presence::holdMs(g)) return;
+  fired = true;
+  presence::gesture(g);
+}
+void holdButton(const char *t, int x, int y, presence::Gesture g, uint16_t col) {
+  lv_obj_t *b = button(content, t, x, y, 96, 40, nullptr, nullptr, col);
+  lv_obj_add_event_cb(b, onPresHold, LV_EVENT_ALL, (void *)(intptr_t)g);
+}
 void buildPresence() {
   txt("PRESENCE", &lv_font_montserrat_18, CYD32_SONAR_G4, 78);
   presBanner = label(content, "NOT ENOUGH FRAMES", &lv_font_montserrat_18, CYD32_SONAR_G4);
@@ -1938,27 +1954,30 @@ void buildPresence() {
   lv_obj_align(presSub, LV_ALIGN_TOP_MID, 0, 150);
   txt("2.4 GHz only", &lv_font_montserrat_14, CYD32_SONAR_G3, 178);
   presRing = lv_arc_create(content);
-  lv_obj_set_size(presRing, 150, 150);
-  lv_obj_align(presRing, LV_ALIGN_CENTER, 0, 20);
+  lv_obj_set_size(presRing, 90, 90);
+  lv_obj_align(presRing, LV_ALIGN_TOP_MID, 0, 200);
   lv_arc_set_bg_angles(presRing, 0, 360);
   lv_obj_set_style_arc_width(presRing, 10, LV_PART_MAIN);
   lv_obj_set_style_arc_color(presRing, C(CYD32_SONAR_G2), LV_PART_MAIN);
   lv_obj_remove_style(presRing, nullptr, LV_PART_KNOB);
   lv_obj_remove_style(presRing, nullptr, LV_PART_INDICATOR);
   lv_obj_remove_flag(presRing, LV_OBJ_FLAG_CLICKABLE);
-  button(content, "BACK", CX - 50, 330, 100, 44, onPresenceBack, nullptr, CYD32_SONAR_G4);
+  holdButton("NODE", CX - 48, 300, presence::G_NODE, COL_YEL);
+  button(content, "BACK", CX - 48, 352, 96, 40, onPresenceBack, nullptr, CYD32_SONAR_G4);
   presence::start();
 }
 void refreshPresence() {
   if (!presBanner) return;
   const presence::View v = presence::poll(nowMs);
-  lv_label_set_text(presBanner, presence::bannerText(v.banner));
-  lv_obj_set_style_text_color(presBanner, C(v.banner == presence::MOTION ? CYD32_SONAR_G5 : CYD32_SONAR_G4), 0);
+  lv_label_set_text(presBanner, presence::bannerFor(v));
+  const bool move = v.banner == presence::MOTION;
+  lv_obj_set_style_text_color(presBanner, C(move ? CYD32_SONAR_G5 : CYD32_SONAR_G4), 0);
   char s[48];
-  if (!v.channel) snprintf(s, sizeof s, "no beacon");
-  else if (v.learnLeftS) snprintf(s, sizeof s, "CH %u   %us", (unsigned)v.channel, (unsigned)v.learnLeftS);
-  else snprintf(s, sizeof s, "CH %u", (unsigned)v.channel);
+  presence::subText(v, s, sizeof s);
   lv_label_set_text(presSub, s);
+  if (!presRing) return;
+  const bool blink = move && ((nowMs / 280) & 1);
+  lv_obj_set_style_arc_color(presRing, C(blink ? CYD32_SONAR_G5 : CYD32_SONAR_G2), LV_PART_MAIN);
 }
 }  // namespace
 

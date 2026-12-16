@@ -22,6 +22,7 @@
 #ifdef CYD32_HW_M5STACK_STOPWATCH
 #include "wardriving.h"
 #endif
+#include "node_link.h"
 
 // Keep the new image in PENDING_VERIFY until our own self-test passes, so the
 // bootloader rolls back to the previous slot if this firmware cannot start.
@@ -199,6 +200,7 @@ void loop() {
   } else {
     ota_wifi::pollSerial();
     scanner::loop();
+    node_link::loop(now);  // no-op unless NODE / PAIR was started by a gesture
 #ifdef CYD32_HW_M5STACK_STOPWATCH
     static uint32_t lastWd = 0;  // the RAM log does not need more than 2 Hz
     if (now - lastWd >= 500) { lastWd = now; wardriving::loop(); }

@@ -1191,6 +1191,22 @@ void begin() {
   show(BOOT);
 }
 lv_obj_t *presBanner = nullptr, *presSub = nullptr, *presRing = nullptr;
+// Node link actions are long holds (presence::holdMs), never a tap.
+void onPresHold(lv_event_t *e) {
+  static uint32_t t0 = 0;
+  static bool fired = false;
+  const lv_event_code_t code = lv_event_get_code(e);
+  if (code == LV_EVENT_PRESSED) { t0 = lv_tick_get(); fired = false; return; }
+  if (code != LV_EVENT_PRESSING || fired) return;
+  const auto g = (presence::Gesture)(intptr_t)lv_event_get_user_data(e);
+  if (lv_tick_elaps(t0) < presence::holdMs(g)) return;
+  fired = true;
+  presence::gesture(g);
+}
+void holdButton(const char *t, int x, presence::Gesture g, uint16_t col) {
+  lv_obj_t *b = button(content, t, x, 146, 58, 32, nullptr, nullptr, col);
+  lv_obj_add_event_cb(b, onPresHold, LV_EVENT_ALL, (void *)(intptr_t)g);
+}
 void buildPresence() {
   presBanner = label(content, "NOT ENOUGH FRAMES", &lv_font_montserrat_16, CYD32_SONAR_G4);
   lv_obj_set_width(presBanner, 300);
@@ -1201,27 +1217,26 @@ void buildPresence() {
   lv_obj_t *band = label(content, "2.4 GHz only", &lv_font_unscii_8, CYD32_SONAR_G3);
   lv_obj_align(band, LV_ALIGN_TOP_MID, 0, 44);
   presRing = lv_arc_create(content);
-  lv_obj_set_size(presRing, 110, 110);
-  lv_obj_align(presRing, LV_ALIGN_CENTER, 0, 8);
+  lv_obj_set_size(presRing, 90, 90);
+  lv_obj_align(presRing, LV_ALIGN_TOP_MID, 0, 54);
   lv_arc_set_bg_angles(presRing, 0, 360);
   lv_obj_set_style_arc_width(presRing, 8, LV_PART_MAIN);
   lv_obj_set_style_arc_color(presRing, C(CYD32_SONAR_G2), LV_PART_MAIN);
   lv_obj_remove_style(presRing, nullptr, LV_PART_KNOB);
   lv_obj_remove_style(presRing, nullptr, LV_PART_INDICATOR);
   lv_obj_remove_flag(presRing, LV_OBJ_FLAG_CLICKABLE);
-  button(content, "BACK", 112, 146, 96, 32, onBack, nullptr, CYD32_SONAR_G4);
+  button(content, "BACK", 2, 146, 58, 32, onBack, nullptr, CYD32_SONAR_G4);
+  holdButton("NODE", 128, presence::G_NODE, CYD32_COL_AMBER);
   presence::start();
 }
 void refreshPresence() {
   if (!presBanner) return;
   const presence::View v = presence::poll(nowMs);
-  lv_label_set_text(presBanner, presence::bannerText(v.banner));
+  lv_label_set_text(presBanner, presence::bannerFor(v));
   const bool move = v.banner == presence::MOTION;
   lv_obj_set_style_text_color(presBanner, C(move ? CYD32_SONAR_G5 : CYD32_SONAR_G4), 0);
   char s[48];
-  if (!v.channel) snprintf(s, sizeof s, "no beacon");
-  else if (v.learnLeftS) snprintf(s, sizeof s, "CH %u   %us", (unsigned)v.channel, (unsigned)v.learnLeftS);
-  else snprintf(s, sizeof s, "CH %u", (unsigned)v.channel);
+  presence::subText(v, s, sizeof s);
   lv_label_set_text(presSub, s);
   if (!presRing) return;
   const bool blink = move && ((nowMs / 280) & 1);
