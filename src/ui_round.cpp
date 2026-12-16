@@ -1962,9 +1962,11 @@ void buildPresence() {
   lv_obj_remove_style(presRing, nullptr, LV_PART_KNOB);
   lv_obj_remove_style(presRing, nullptr, LV_PART_INDICATOR);
   lv_obj_remove_flag(presRing, LV_OBJ_FLAG_CLICKABLE);
-  holdButton("LINK", CX - 100, 300, presence::G_LINK, CYD32_SONAR_G4);
-  holdButton("NODE", CX + 4, 300, presence::G_NODE, COL_YEL);
-  button(content, "BACK", CX - 48, 352, 96, 40, onPresenceBack, nullptr, CYD32_SONAR_G4);
+  holdButton("LINK", CX - 150, 300, presence::G_LINK, CYD32_SONAR_G4);
+  holdButton("NODE", CX - 48, 300, presence::G_NODE, COL_YEL);
+  holdButton("PAIR", CX + 54, 300, presence::G_PAIR, COL_YEL);
+  button(content, "BACK", CX - 100, 352, 96, 40, onPresenceBack, nullptr, CYD32_SONAR_G4);
+  holdButton("WIPE", CX + 4, 352, presence::G_WIPE, COL_HIT);
   presence::start();
 }
 void refreshPresence() {

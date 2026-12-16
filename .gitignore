@@ -3,3 +3,5 @@
 .vscode/
 *.pem
 dist/
+# Optional local overrides for the node link (never keys; see include/secrets.h.example)
+include/secrets.h
