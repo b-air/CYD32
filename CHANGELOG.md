@@ -11,6 +11,8 @@ Install steps: [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Unreleased
 
+- New target `esp32c5-node`: headless ESP-NOW node on the ESP32-C5-DevKitC-1
+  (BOOT long press, RGB LED, 2.4 GHz forced).
 - Optional node link (off at boot, own devices only, no third-party capture):
   PRESENCE gets `LINK`, `NODE`, `PAIR` and `WIPE` (long holds). A node sends
   20 encrypted ESP-NOW frames per second to its paired receiver (EU channels
