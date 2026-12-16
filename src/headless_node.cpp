@@ -22,7 +22,8 @@
 
 namespace {
 constexpr uint32_t kToggleMs = 2000, kPairMs = 6000, kWipeMs = 12000;
-uint32_t pressT0 = 0, redUntil = 0, whiteUntil = 0;
+constexpr uint32_t kSettleMs = 2500;  // pairing: quiet time with no second receiver
+uint32_t pressT0 = 0, redUntil = 0, whiteUntil = 0, confirmSince = 0;
 bool pressed = false, wifiOn = false;
 
 void led(uint8_t r, uint8_t g, uint8_t b) {
@@ -98,13 +99,21 @@ void loop() {
   }
   node_link::loop(now);
   node_link::View v = node_link::view();
-  // No screen to show the code: a node confirms on its own once exactly one
-  // receiver answered (two answers abort), then goes on air ("by pairing").
+  // No screen to show the code: once exactly one receiver answered, the node
+  // keeps listening kSettleMs (or until the window is about to close) so that a
+  // second receiver still aborts the pairing; only then it saves and goes on air.
   if (v.st == node_link::PAIR_CONFIRM && v.role == cydlink::ROLE_NODE) {
-    if (node_link::confirmPairing() && node_link::startNode() == node_link::TX) report("paired, on air");
-    else { wifiDown(); redUntil = now + 3000; report("pairing failed"); }
-    v = node_link::view();
-  } else if (v.st == node_link::FAILED && wifiOn) {
+    if (!confirmSince) confirmSince = now ? now : 1;
+    if ((uint32_t)(now - confirmSince) >= kSettleMs || v.pairLeftS <= 1) {
+      confirmSince = 0;
+      if (node_link::confirmPairing() && node_link::startNode() == node_link::TX) report("paired, on air");
+      else { wifiDown(); redUntil = now + 3000; report("pairing failed"); }
+      v = node_link::view();
+    }
+  } else if (confirmSince) {
+    confirmSince = 0;
+  }
+  if (v.st == node_link::FAILED && wifiOn) {
     report(v.err);
     wifiDown();
     redUntil = now + 3000;

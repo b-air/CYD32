@@ -28,7 +28,11 @@ to detect movement on that fixed path. A quiet room no longer means
   `src/presence.cpp`). Other frames are dropped on the spot; nothing of them
   is copied or kept.
 - **Encrypted and authenticated.** ESP-NOW CCMP with a per-install PMK and a
-  per-node LMK, plus an HMAC-SHA256 tag and a counter on every node frame.
+  per-node LMK, plus an HMAC-SHA256 tag over an (epoch, counter) pair on
+  every node frame. The receiver accepts only strictly increasing pairs.
+- **Crypto self-test.** Before every pairing the board checks its X25519 and
+  HMAC-SHA256 code against the RFC 7748 and RFC 4231 test vectors; on a
+  mismatch pairing stops with `self-test`.
 - **Keys from the device, never from the source.** Keys are drawn from the
   hardware RNG with the radio on and kept in NVS (namespace `cyd32link`). No
   key is in the repository. `include/secrets.h` is optional, git-ignored,
@@ -48,31 +52,58 @@ Build `pio run -e esp32c5-node` (ESP32-C5-DevKitC-1). BOOT (GPIO28):
 2 s = on/off, 6 s = pair, 12 s = wipe. The RGB LED blinks green on air,
 blue while pairing, red on error or when not paired.
 
+The platform is pinned (`espressif32@9.0.0`), but that release does not lock
+its toolchain or Arduino framework packages: a later download can bring a
+different build. Rebuild and retest after a PlatformIO package update.
+
 ## Pairing
 
 1. Open PRESENCE on both devices. On the future node, hold `NODE` (it shows
    `NOT PAIRED`), then hold `PAIR`. On the receiver, hold `PAIR`.
    A headless node: hold BOOT 6 s (LED blinks blue).
-2. Within 30 s each device sends an ephemeral X25519 public key. Both compute
-   the same secret; the receiver sends its PMK wrapped under that secret.
+2. Within 30 s each device first sends a commitment to an ephemeral X25519
+   public key (`HMAC("CYD32-COMMIT", pub)`), and sends the key itself only
+   after it holds the other side's commitment. Both compute the same secret;
+   the receiver sends its PMK wrapped under that secret.
 3. Both screens show `CODE 123456`. **Compare the two codes.** If they match,
    hold `PAIR` again on each device to save the keys. If they differ, do
    nothing: the window closes and nothing is saved.
-4. A headless node has no screen: it saves the keys on its own when exactly one
-   receiver answered (two answers abort), then goes on air.
+4. A headless node has no screen: once exactly one receiver answered, it keeps
+   listening 2.5 s (or until the window closes); a second receiver in that
+   time aborts the pairing. Then it saves the keys and goes on air.
 
-`WIPE` (4 s hold; 12 s on BOOT for a headless node) erases every link key of
-that device.
+`WIPE` (4 s hold; 12 s on BOOT for a headless node) removes every link key and epoch of that device from NVS
+(`Preferences::clear`). This is a logical erase: the old bytes can stay in
+flash until NVS reuses the page. Only a full flash erase
+(`esptool.py erase_flash`) removes them physically.
 
 ### What pairing does not protect against
 
 - During the 30 s window an attacker in radio range could run a
-  man-in-the-middle. Comparing the 6-digit codes defeats it on two screens; a
+  man-in-the-middle. Comparing the 6-digit codes on both screens defeats it; a
   headless node cannot compare, so only the receiver's check and the
   "exactly one answer" rule protect it.
+  The code alone is short (10^6 values): without the commitment an active
+  attacker could search about 10^6 X25519 keys for a matching code. The
+  commitment removes that search (each key is fixed before the other side's
+  key is known), and the main barrier stays the conflict check: a second
+  answering device, a second commitment or a key that does not match its
+  commitment aborts the pairing (`src/node_link.cpp`).
 - Keys sit in NVS without flash encryption: someone holding the device can
-  read them. Use `WIPE` before giving a device away.
+  read them. Use `WIPE`, then a full flash erase, before giving a device away.
 - The link reveals that two devices talk (addresses, timing), not what they
-  say. Counters restart when a node restarts; after 3 s of silence the
-  receiver accepts the new counter, which leaves a short replay window.
+  say.
+- Replay: every node start adds 1 to an epoch kept in NVS and written before
+  the first frame; the tag covers magic, epoch and counter. The receiver
+  accepts only strictly increasing (epoch, counter) pairs and keeps the last
+  epoch of each node in NVS (written only when it changes). At LINK start the
+  stored epoch counts as used up: **after restarting LINK, restart NODE on
+  each node** (hold `NODE` again; headless node: BOOT 2 s off, then 2 s on)
+  or the receiver shows `NO NODE SIGNAL`.
+- CSI from a spoofed address: the receiver reads CSI from any frame that
+  carries a paired node's address while that node is authenticated
+  (`src/presence.cpp`, CSI callback). A device that copies the address while
+  the real node runs can bias `CALM` / `MOTION`; it cannot keep a link
+  alive on its own. This is inherent: the ESP32 CSI callback does not say
+  whether the frame decrypted.
 

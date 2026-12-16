@@ -49,7 +49,13 @@ grep -q 'static_assert(kTxDbm >= 2 && kTxDbm <= kTxDbmCap' include/link_proto.h 
 grep -q 'static_assert(kChannel >= 1 && kChannel <= 13' include/link_proto.h 2>/dev/null || { echo "::error::link channel static_assert (EU 1-13) missing (include/link_proto.h)"; fail=1; }
 # Raw CSI / RSSI never reach flash, SD or the network: no storage or socket API
 # in the presence and node link code (NVS keys go through src/link_store.cpp).
-check "storage or network in presence/link" 'Preferences|nvs_|LittleFS|SPIFFS|SD\.|fopen|HTTPClient|WiFiClient|WiFiUDP|esp_http_client|lwip/sockets' src/presence.cpp src/node_link.cpp include/presence.h include/node_link.h
+check "storage or network in presence/link" 'Preferences|nvs_|LittleFS|SPIFFS|SD\.|fopen|HTTPClient|WiFiClient|WiFiUDP|esp_http_client|lwip/sockets' src/presence.cpp src/node_link.cpp include/presence.h include/node_link.h src/headless_node.cpp
+# link_store.cpp: NVS through Preferences only (keys and epochs); no other
+# storage, no network, no radio data.
+check "storage or network in link_store" 'nvs_|LittleFS|SPIFFS|SD\.|fopen|HTTPClient|WiFiClient|WiFiUDP|esp_http_client|lwip/sockets|esp_wifi_|wifi_csi|rssi' src/link_store.cpp
+# CardputerZero (node RSSI path included): reads only; no file write, no IP
+# socket. The node list is read with fopen "r"; the monitor socket is AF_PACKET.
+check "file write or network in CardputerZero" 'ofstream|fwrite|fputs|sendto|sendmsg|curl|AF_INET|SOCK_STREAM|SOCK_DGRAM|fopen\([^)]*"[wa+]' cardputerzero/src/radio cardputerzero/src/helper_main.cpp cardputerzero/src/live.cpp cardputerzero/src/app.cpp
 check "active BLE scan"     'setActiveScan\(\s*true' "${dirs[@]}"
 check "WiGLE upload"        'wigle' "${dirs[@]}"
 wd=$(find src include lib -iname '*wardriv*' 2>/dev/null)
