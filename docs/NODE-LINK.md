@@ -15,14 +15,14 @@ to detect movement on that fixed path. A quiet room no longer means
 | Role | Boards | What it sends |
 | --- | --- | --- |
 | Receiver (LINK) | CYD, StopWatch | Only 802.11 link-layer ACKs to its paired nodes |
-| Node (NODE) | CYD, StopWatch | 20 encrypted frames per second to its receiver |
+| Node (NODE) | CYD, StopWatch, ESP32-C5 (`esp32c5-node`, headless) | 20 encrypted frames per second to its receiver |
 | Pairing (PAIR) | all | Public-key frames, only during a 30 s window |
 
 ## Rules built into the firmware
 
 - **Off at boot.** Nothing is sent until you start it with a gesture: a long
-  hold (1.5 s) on `NODE`, `LINK` or `PAIR` on the PRESENCE screen.
-  Leaving PRESENCE stops the link.
+  hold (1.5 s) on `NODE`, `LINK` or `PAIR` on the PRESENCE screen, or a
+  long press on BOOT on a headless node. Leaving PRESENCE stops the link.
 - **Whitelist first.** The receiver checks the sender address against its
   paired nodes before it reads anything else (`src/node_link.cpp`,
   `src/presence.cpp`). Other frames are dropped on the spot; nothing of them
@@ -40,16 +40,27 @@ to detect movement on that fixed path. A quiet room no longer means
 - **No raw data stored or sent.** CSI and RSSI are reduced to one number in
   RAM. Nothing goes to flash, SD or the network.
 - **EU radio settings.** Country `EU`, channels 1-13, link channel 6 by
-  default, 2.4 GHz only (dual-band chips are forced to 2.4 GHz). Node
+  default, 2.4 GHz only (the dual-band ESP32-C5 is forced to 2.4 GHz). Node
   power 8 dBm by default, hard cap 20 dBm (`include/link_proto.h`,
   checked at compile time and by `scripts/guard.sh`).
 - **One transmitting module.** Every ESP-NOW call and every power setting is in
   `src/node_link.cpp`; `scripts/guard.sh` fails the build otherwise.
 
+## Headless ESP32-C5 node
+
+Build `pio run -e esp32c5-node` (ESP32-C5-DevKitC-1). BOOT (GPIO28):
+2 s = on/off, 6 s = pair, 12 s = wipe. The RGB LED blinks green on air,
+blue while pairing, red on error or when not paired.
+
+The platform is pinned (`espressif32@9.0.0`), but that release does not lock
+its toolchain or Arduino framework packages: a later download can bring a
+different build. Rebuild and retest after a PlatformIO package update.
+
 ## Pairing
 
 1. Open PRESENCE on both devices. On the future node, hold `NODE` (it shows
    `NOT PAIRED`), then hold `PAIR`. On the receiver, hold `PAIR`.
+   A headless node: hold BOOT 6 s (LED blinks blue).
 2. Within 30 s each device first sends a commitment to an ephemeral X25519
    public key (`HMAC("CYD32-COMMIT", pub)`), and sends the key itself only
    after it holds the other side's commitment. Both compute the same secret;
@@ -57,8 +68,11 @@ to detect movement on that fixed path. A quiet room no longer means
 3. Both screens show `CODE 123456`. **Compare the two codes.** If they match,
    hold `PAIR` again on each device to save the keys. If they differ, do
    nothing: the window closes and nothing is saved.
+4. A headless node has no screen: once exactly one receiver answered, it keeps
+   listening 2.5 s (or until the window closes); a second receiver in that
+   time aborts the pairing. Then it saves the keys and goes on air.
 
-`WIPE` (4 s hold) removes every link key and epoch of that device from NVS
+`WIPE` (4 s hold; 12 s on BOOT for a headless node) removes every link key and epoch of that device from NVS
 (`Preferences::clear`). This is a logical erase: the old bytes can stay in
 flash until NVS reuses the page. Only a full flash erase
 (`esptool.py erase_flash`) removes them physically.
@@ -66,7 +80,9 @@ flash until NVS reuses the page. Only a full flash erase
 ### What pairing does not protect against
 
 - During the 30 s window an attacker in radio range could run a
-  man-in-the-middle. Comparing the 6-digit codes on both screens defeats it.
+  man-in-the-middle. Comparing the 6-digit codes on both screens defeats it; a
+  headless node cannot compare, so only the receiver's check and the
+  "exactly one answer" rule protect it.
   The code alone is short (10^6 values): without the commitment an active
   attacker could search about 10^6 X25519 keys for a matching code. The
   commitment removes that search (each key is fixed before the other side's
@@ -82,7 +98,8 @@ flash until NVS reuses the page. Only a full flash erase
   accepts only strictly increasing (epoch, counter) pairs and keeps the last
   epoch of each node in NVS (written only when it changes). At LINK start the
   stored epoch counts as used up: **after restarting LINK, restart NODE on
-  each node** (hold `NODE` again) or the receiver shows `NO NODE SIGNAL`.
+  each node** (hold `NODE` again; headless node: BOOT 2 s off, then 2 s on)
+  or the receiver shows `NO NODE SIGNAL`.
 - CSI from a spoofed address: the receiver reads CSI from any frame that
   carries a paired node's address while that node is authenticated
   (`src/presence.cpp`, CSI callback). A device that copies the address while
