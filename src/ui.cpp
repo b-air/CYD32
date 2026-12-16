@@ -1228,6 +1228,8 @@ void buildPresence() {
   button(content, "BACK", 2, 146, 58, 32, onBack, nullptr, CYD32_SONAR_G4);
   holdButton("LINK", 64, presence::G_LINK, CYD32_SONAR_G4);
   holdButton("NODE", 128, presence::G_NODE, CYD32_COL_AMBER);
+  holdButton("PAIR", 192, presence::G_PAIR, CYD32_COL_AMBER);
+  holdButton("WIPE", 256, presence::G_WIPE, CYD32_COL_HIT);
   presence::start();
 }
 void refreshPresence() {

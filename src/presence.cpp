@@ -160,6 +160,15 @@ void startNode() {
   if (node_link::startNode() == node_link::TX) channel = cydlink::kChannel;
 }
 
+void startPair() {
+  // Pair as a node when the node mode was on, as a receiver otherwise.
+  const cydlink::Role role = mode == presence::NODE ? cydlink::ROLE_NODE : cydlink::ROLE_RECEIVER;
+  endMode();
+  mode = presence::PAIR;
+  channel = 0;
+  if (!hold()) return;
+  if (node_link::startPairing(role)) channel = cydlink::kChannel;
+}
 }  // namespace
 
 // C linkage: the Wi-Fi driver stores these as C function pointers.
@@ -193,6 +202,9 @@ const char *bannerText(Banner b) {
     case NO_NODE: return "NO NODE SIGNAL";
     case NOT_PAIRED: return "NOT PAIRED";
     case NODE_TX: return "NODE ON AIR";
+    case PAIRING: return "PAIRING";
+    case PAIR_CODE: return "CHECK CODE";
+    case PAIRED: return "PAIRED";
     case LINK_FAIL: return "LINK ERROR";
     default: return "NOT ENOUGH FRAMES";
   }
@@ -220,6 +232,17 @@ void gesture(Gesture g) {
   switch (g) {
     case G_LINK: if (mode == LINK) startAmbient(); else startLink(); break;
     case G_NODE: if (mode == NODE) startAmbient(); else startNode(); break;
+    case G_PAIR:
+      // Second hold while the code is shown = confirm on this device.
+      if (mode == PAIR && node_link::view().st == node_link::PAIR_CONFIRM) node_link::confirmPairing();
+      else if (mode == PAIR) startAmbient();
+      else startPair();
+      break;
+    case G_WIPE:
+      endMode();
+      node_link::wipeKeys();
+      startAmbient();
+      break;
   }
 }
 View poll(uint32_t now) {
@@ -228,13 +251,18 @@ View poll(uint32_t now) {
   v.channel = channel;
   v.listening = listening;
   v.banner = FEW_FRAMES;
-  if (mode == NODE) {
+  if (mode == NODE || mode == PAIR) {
     const node_link::View n = node_link::view();
     v.dbm = n.dbm;
     memcpy(v.mac, n.self, 6);
+    v.code = n.code;
+    v.pairLeftS = n.pairLeftS;
     switch (n.st) {
       case node_link::TX: v.banner = NODE_TX; v.frames = n.sent; break;
       case node_link::NOT_PAIRED: v.banner = NOT_PAIRED; break;
+      case node_link::PAIRING: v.banner = PAIRING; break;
+      case node_link::PAIR_CONFIRM: v.banner = PAIR_CODE; break;
+      case node_link::PAIRED: v.banner = PAIRED; break;
       default: v.banner = LINK_FAIL; break;
     }
     return v;
@@ -285,7 +313,13 @@ void subText(const View &v, char *out, size_t n) {
       if (v.banner == NODE_TX)
         snprintf(out, n, "CH%u %ddBm %02X:%02X:%02X:%02X:%02X:%02X", (unsigned)v.channel, (int)v.dbm, v.mac[0], v.mac[1], v.mac[2],
                  v.mac[3], v.mac[4], v.mac[5]);
-      else snprintf(out, n, v.banner == NOT_PAIRED ? "not paired" : "node off");
+      else snprintf(out, n, v.banner == NOT_PAIRED ? "hold PAIR on both" : "node off");
+      return;
+    case PAIR:
+      if (v.banner == PAIR_CODE) snprintf(out, n, "CODE %06lu  hold PAIR", (unsigned long)v.code);
+      else if (v.banner == PAIRING) snprintf(out, n, "CH %u   %us", (unsigned)v.channel, (unsigned)v.pairLeftS);
+      else if (v.banner == PAIRED) snprintf(out, n, "keys saved");
+      else snprintf(out, n, "%s", node_link::view().err);
       return;
     case LINK:
       if (v.banner == NOT_PAIRED) snprintf(out, n, "no node paired");
