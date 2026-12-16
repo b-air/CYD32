@@ -42,13 +42,17 @@ def main() -> int:
         if found:
             break
     if not found and not any(build.rglob("*.d")):
-        pkgs = Path.home() / ".platformio" / "packages"
         import os
-        pkgs = Path(os.environ.get("PLATFORMIO_PACKAGES_DIR", pkgs))
-        cands = [pkgs / "framework-arduinoespressif32" / "tools" / "partitions" / "boot_app0.bin"]
-        cands = [c for c in cands if c.is_file()]
-        if len(cands) == 1:
-            found = cands[0]
+        # The fallback only trusts the default packages directory. Resolve the
+        # real path (symlinks included) and refuse anything outside it.
+        expected = (Path.home() / ".platformio" / "packages").resolve()
+        pkgs = Path(os.environ.get("PLATFORMIO_PACKAGES_DIR", expected)).resolve()
+        cand = (pkgs / "framework-arduinoespressif32" / "tools" / "partitions" / "boot_app0.bin").resolve()
+        if cand.is_file():
+            if not cand.is_relative_to(expected):
+                print(f"boot_app0.bin outside {expected}: {cand}", file=sys.stderr)
+                return 1
+            found = cand
     if not found:
         print(f"boot_app0.bin not found for env {env}", file=sys.stderr)
         return 1
