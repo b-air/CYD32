@@ -45,9 +45,20 @@ struct __attribute__((packed)) Beat {
 static_assert(sizeof(Beat) == 20, "Beat layout");
 // Pairing frames: broadcast, unencrypted, only inside a 30 s window opened by
 // a gesture. Public keys only (X25519); the key material never travels in clear.
+// Commit then reveal: each side first sends Commit = HMAC("CYD32-COMMIT", pub)
+// and sends its Hello (pub) only after it holds the other side's Commit, so an
+// active attacker cannot pick a key that matches a 6-digit code it already knows.
+constexpr uint8_t kPairVer = 2;
+struct __attribute__((packed)) Commit {
+  char magic[6];          // "CYD32C"
+  uint8_t ver;            // kPairVer
+  uint8_t role;           // Role of the sender
+  uint8_t hash[32];       // HMAC-SHA256("CYD32-COMMIT", pub)
+};
+static_assert(sizeof(Commit) == 40, "Commit layout");
 struct __attribute__((packed)) Hello {
   char magic[6];          // "CYD32P"
-  uint8_t ver;            // 1
+  uint8_t ver;            // kPairVer
   uint8_t role;           // Role of the sender
   uint8_t pub[32];        // ephemeral X25519 public key
 };

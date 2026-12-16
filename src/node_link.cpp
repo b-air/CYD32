@@ -18,6 +18,10 @@
 namespace {
 using namespace cydlink;
 constexpr char kBeatMagic[4] = {'C', 'Y', 'N', '1'};
+constexpr char kHelloMagic[6] = {'C', 'Y', 'D', '3', '2', 'P'};
+constexpr char kKeyMagic[6] = {'C', 'Y', 'D', '3', '2', 'K'};
+constexpr char kCommitMagic[6] = {'C', 'Y', 'D', '3', '2', 'C'};
+const uint8_t kBroadcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
 node_link::State st = node_link::OFF;
 const char *err = "";
@@ -47,6 +51,24 @@ volatile bool epochDirty = false;
 volatile uint32_t authMs[kMaxNodes];
 uint32_t lastSaveTry = 0;
 portMUX_TYPE rxMux = portMUX_INITIALIZER_UNLOCKED;
+
+// Pairing (RAM only, wiped when the window ends).
+struct Pair {
+  Role role;
+  uint32_t t0, lastHello;
+  uint8_t priv[32], pub[32];
+  bool havePeer, conflict, pmkOk, haveCommit;
+  uint8_t commit[32], peerCommit[32], commitMac[6];
+  uint8_t peerMac[6], peerPub[32];
+  uint8_t shared[32], lmk[kKeyLen], pmk[kKeyLen];
+  uint32_t code;
+  KeyMsg keyMsg;
+} pr;
+// One-slot mailbox from the Wi-Fi task to loop(): the crypto runs in loop().
+volatile bool inFull = false;
+uint8_t inMac[6];
+uint8_t inBuf[sizeof(KeyMsg)];
+uint8_t inLen = 0;
 
 int indexOf(const uint8_t mac[6]) {
   const uint8_t n = wlN;
@@ -96,7 +118,16 @@ void handleRecv(const uint8_t *mac, const uint8_t *data, int len) {
     portEXIT_CRITICAL(&rxMux);
     return;
   }
-  // Nothing else is read.
+  // Outside a pairing window nothing else is read.
+  if ((st != node_link::PAIRING && st != node_link::PAIR_CONFIRM) || inFull) return;
+  const bool hello = len == (int)sizeof(Hello) && memcmp(data, kHelloMagic, 6) == 0;
+  const bool commit = len == (int)sizeof(Commit) && memcmp(data, kCommitMagic, 6) == 0;
+  const bool key = len == (int)sizeof(KeyMsg) && memcmp(data, kKeyMagic, 6) == 0;
+  if (!hello && !commit && !key) return;
+  memcpy(inMac, mac, 6);
+  memcpy(inBuf, data, len);
+  inLen = (uint8_t)len;
+  inFull = true;
 }
 
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
@@ -183,6 +214,162 @@ bool addPeer(const uint8_t mac[6], const uint8_t *lmk) {
   return ok && setRate(mac);
 }
 
+void wipePair() {
+  link_crypto::wipe(&pr, sizeof pr);
+  inFull = false;
+  link_crypto::wipe(inBuf, sizeof inBuf);
+}
+
+// transcript = pubReceiver || pubNode || macReceiver || macNode
+size_t transcript(uint8_t *t) {
+  const bool rx = pr.role == ROLE_RECEIVER;
+  memcpy(t, rx ? pr.pub : pr.peerPub, 32);
+  memcpy(t + 32, rx ? pr.peerPub : pr.pub, 32);
+  memcpy(t + 64, rx ? self : pr.peerMac, 6);
+  memcpy(t + 70, rx ? pr.peerMac : self, 6);
+  return 76;
+}
+bool derive(const char *label, const uint8_t *extra, size_t extraLen, uint8_t out[32]) {
+  uint8_t m[12 + 76 + kKeyLen];
+  const size_t l = strlen(label);
+  memcpy(m, label, l);
+  size_t n = l + transcript(m + l);
+  if (extra) { memcpy(m + n, extra, extraLen); n += extraLen; }
+  const bool ok = link_crypto::hmac(pr.shared, 32, m, n, out);
+  link_crypto::wipe(m, sizeof m);
+  return ok;
+}
+
+void pairFail(const char *why) {
+  wipePair();
+  radioDown();
+  err = why;
+  st = node_link::FAILED;
+}
+
+bool commitOf(const uint8_t pub[32], uint8_t out[32]) {
+  static const uint8_t k[] = {'C', 'Y', 'D', '3', '2', '-', 'C', 'O', 'M', 'M', 'I', 'T'};
+  return link_crypto::hmac(k, sizeof k, pub, 32, out);
+}
+
+void sendPairFrames() {
+  Commit c;
+  memcpy(c.magic, kCommitMagic, 6);
+  c.ver = kPairVer;
+  c.role = pr.role;
+  memcpy(c.hash, pr.commit, 32);
+  esp_now_send(kBroadcast, reinterpret_cast<const uint8_t *>(&c), sizeof c);
+  // Reveal the public key only once the other side is committed to its own.
+  if (!pr.haveCommit) return;
+  Hello h;
+  memcpy(h.magic, kHelloMagic, 6);
+  h.ver = kPairVer;
+  h.role = pr.role;
+  memcpy(h.pub, pr.pub, 32);
+  esp_now_send(kBroadcast, reinterpret_cast<const uint8_t *>(&h), sizeof h);
+  if (pr.role == ROLE_RECEIVER && pr.havePeer)
+    esp_now_send(kBroadcast, reinterpret_cast<const uint8_t *>(&pr.keyMsg), sizeof pr.keyMsg);
+}
+
+void onPeerCommit(const uint8_t mac[6], const Commit &c) {
+  if (c.ver != kPairVer || c.role == pr.role || (c.role != ROLE_RECEIVER && c.role != ROLE_NODE)) return;
+  if (pr.haveCommit) {
+    // A second device, or a changed commitment, in the same window: refuse.
+    if (memcmp(mac, pr.commitMac, 6) != 0 || memcmp(c.hash, pr.peerCommit, 32) != 0) pr.conflict = true;
+    return;
+  }
+  memcpy(pr.commitMac, mac, 6);
+  memcpy(pr.peerCommit, c.hash, 32);
+  pr.haveCommit = true;
+}
+
+void onPeerHello(const uint8_t mac[6], const Hello &h) {
+  if (h.ver != kPairVer || h.role == pr.role || (h.role != ROLE_RECEIVER && h.role != ROLE_NODE)) return;
+  if (!pr.haveCommit) return;  // a key that was not committed first is ignored
+  uint8_t want[32];
+  const bool committed = memcmp(mac, pr.commitMac, 6) == 0 && commitOf(h.pub, want) && link_crypto::equal(want, pr.peerCommit, 32);
+  link_crypto::wipe(want, sizeof want);
+  if (!committed) {
+    pr.conflict = true;  // another device, or a key that does not match its commitment
+    return;
+  }
+  if (pr.havePeer) {
+    // A second device answering in the same window: refuse rather than guess.
+    if (memcmp(mac, pr.peerMac, 6) != 0 || memcmp(h.pub, pr.peerPub, 32) != 0) pr.conflict = true;
+    return;
+  }
+  memcpy(pr.peerMac, mac, 6);
+  memcpy(pr.peerPub, h.pub, 32);
+  if (!link_crypto::shared(pr.priv, pr.peerPub, pr.shared)) { pairFail("bad key"); return; }
+  link_crypto::wipe(pr.priv, sizeof pr.priv);
+  uint8_t o[32];
+  if (!derive("CYD32-LMK", nullptr, 0, o)) { pairFail("crypto"); return; }
+  memcpy(pr.lmk, o, kKeyLen);
+  if (!derive("CYD32-SAS", nullptr, 0, o)) { pairFail("crypto"); return; }
+  pr.code = (((uint32_t)o[0] << 24) | ((uint32_t)o[1] << 16) | ((uint32_t)o[2] << 8) | o[3]) % 1000000u;
+  if (pr.role == ROLE_RECEIVER) {
+    // Install PMK: read it, or draw a new one now (stored only on confirm).
+    if (!link_store::readReceiverPmk(pr.pmk)) link_crypto::random(pr.pmk, kKeyLen);
+    if (!derive("CYD32-WRAP", nullptr, 0, o)) { pairFail("crypto"); return; }
+    KeyMsg &k = pr.keyMsg;
+    memcpy(k.magic, kKeyMagic, 6);
+    k.ver = 1;
+    k.role = ROLE_RECEIVER;
+    memcpy(k.dst, pr.peerMac, 6);
+    for (size_t i = 0; i < kKeyLen; i++) k.wrapped[i] = pr.pmk[i] ^ o[i];
+    if (!derive("CYD32-TAG", k.wrapped, kKeyLen, o)) { pairFail("crypto"); return; }
+    memcpy(k.tag, o, sizeof k.tag);
+    pr.pmkOk = true;
+  }
+  link_crypto::wipe(o, sizeof o);
+  pr.havePeer = true;
+}
+
+void onKeyMsg(const uint8_t mac[6], const KeyMsg &k) {
+  if (pr.role != ROLE_NODE || !pr.havePeer || pr.pmkOk || k.ver != 1 || k.role != ROLE_RECEIVER) return;
+  if (memcmp(mac, pr.peerMac, 6) != 0 || memcmp(k.dst, self, 6) != 0) return;
+  uint8_t o[32];
+  if (!derive("CYD32-TAG", k.wrapped, kKeyLen, o) || !link_crypto::equal(o, k.tag, sizeof k.tag)) {
+    link_crypto::wipe(o, sizeof o);
+    return;
+  }
+  if (!derive("CYD32-WRAP", nullptr, 0, o)) { pairFail("crypto"); return; }
+  for (size_t i = 0; i < kKeyLen; i++) pr.pmk[i] = k.wrapped[i] ^ o[i];
+  link_crypto::wipe(o, sizeof o);
+  pr.pmkOk = true;
+}
+
+void pairLoop(uint32_t now) {
+  if ((uint32_t)(now - pr.t0) >= kPairWindowMs) { pairFail("timeout"); return; }
+  if (inFull) {
+    uint8_t mac[6], buf[sizeof(KeyMsg)];
+    const uint8_t len = inLen;
+    memcpy(mac, inMac, 6);
+    memcpy(buf, inBuf, len);
+    inFull = false;
+    if (len == sizeof(Commit) && memcmp(buf, kCommitMagic, 6) == 0) {
+      Commit c;
+      memcpy(&c, buf, sizeof c);
+      onPeerCommit(mac, c);
+    } else if (len == sizeof(Hello) && memcmp(buf, kHelloMagic, 6) == 0) {
+      Hello h;
+      memcpy(&h, buf, sizeof h);
+      onPeerHello(mac, h);
+    } else if (len == sizeof(KeyMsg)) {
+      KeyMsg k;
+      memcpy(&k, buf, sizeof k);
+      onKeyMsg(mac, k);
+    }
+    link_crypto::wipe(buf, sizeof buf);
+    if (st == node_link::FAILED) return;
+  }
+  if (pr.conflict) { pairFail("two devices"); return; }
+  if (st == node_link::PAIRING && pr.havePeer && pr.pmkOk) st = node_link::PAIR_CONFIRM;
+  if ((uint32_t)(now - pr.lastHello) >= kPairHelloMs) {
+    pr.lastHello = now;
+    sendPairFrames();  // keep answering until the window ends: the other side may be slower
+  }
+}
 }  // namespace
 
 namespace node_link {
@@ -253,6 +440,47 @@ State startReceiver() {
   return st;
 }
 
+bool startPairing(Role role) {
+  stop();
+  if (role != ROLE_RECEIVER && role != ROLE_NODE) return false;
+  wipePair();
+  // RFC 7748 / RFC 4231 known answers on this board's crypto path first.
+  if (!link_crypto::selfTest()) {
+    err = "self-test";
+    st = FAILED;
+    return false;
+  }
+  if (!radioUp()) { radioDown(); return false; }
+  // Wi-Fi is started, so the RNG is a true random source here.
+  link_crypto::random(pr.priv, sizeof pr.priv);
+  if (!link_crypto::publicKey(pr.priv, pr.pub) || !commitOf(pr.pub, pr.commit) || !addPeer(kBroadcast, nullptr)) {
+    pairFail("crypto");
+    return false;
+  }
+  pr.role = role;
+  pr.t0 = millis();
+  pr.lastHello = pr.t0 - kPairHelloMs;
+  err = "";
+  st = PAIRING;
+  return true;
+}
+
+bool confirmPairing() {
+  if (st != PAIR_CONFIRM) return false;
+  const bool ok = pr.role == ROLE_RECEIVER
+                      ? link_store::keepReceiverPmk(pr.pmk) && link_store::addNode(pr.peerMac, pr.lmk)
+                      : link_store::saveNode(pr.peerMac, pr.pmk, pr.lmk);
+  wipePair();
+  radioDown();
+  if (!ok) {
+    err = "nvs";
+    st = FAILED;
+    return false;
+  }
+  st = PAIRED;
+  return true;
+}
+
 // Stores the newest epochs, then promotes them. NVS is written only here
 // (loop() or stop()), only when an epoch changed (flash wear), and the dirty
 // flag is cleared only after a successful write (retried every second).
@@ -285,6 +513,7 @@ static void persistEpochs(uint32_t now, bool force) {
 
 void stop() {
   if (st == RX) persistEpochs(millis(), true);
+  if (st == PAIRING || st == PAIR_CONFIRM) wipePair();
   wlN = 0;
   radioDown();
   link_crypto::wipe(wl, sizeof wl);
@@ -293,6 +522,10 @@ void stop() {
 }
 
 void loop(uint32_t now) {
+  if (st == PAIRING || st == PAIR_CONFIRM) {
+    pairLoop(now);
+    return;
+  }
   if (st == RX) {
     persistEpochs(now, false);
     return;
@@ -311,11 +544,17 @@ void loop(uint32_t now) {
 View view() {
   View v{};
   v.st = st;
+  v.role = (st == PAIRING || st == PAIR_CONFIRM) ? pr.role : ROLE_NONE;
   v.channel = st == OFF || st == NOT_PAIRED ? 0 : kChannel;
   v.dbm = dbmSet;
   v.nodes = wlN;
   v.sent = sent;
   v.sendErr = sendErr;
+  v.code = st == PAIR_CONFIRM ? pr.code : 0;
+  if (st == PAIRING || st == PAIR_CONFIRM) {
+    const uint32_t age = millis() - pr.t0;
+    v.pairLeftS = age >= kPairWindowMs ? 0 : (uint8_t)((kPairWindowMs - age + 999) / 1000);
+  }
   v.err = err;
   memcpy(v.self, self, 6);
   return v;
@@ -330,5 +569,10 @@ bool linkFresh(int idx, uint32_t now) {
   if (st != RX || idx < 0 || idx >= (int)wlN) return false;
   const uint32_t t = authMs[idx];
   return t && (uint32_t)(now - t) <= kFreshMs;
+}
+
+bool wipeKeys() {
+  stop();
+  return link_store::wipe();
 }
 }

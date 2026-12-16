@@ -2,8 +2,11 @@
 <!-- SPDX-FileCopyrightText: 2026 CYD32 contributors -->
 # CYD32
 
-Educational, **passive (receive-only)** radio "sonar" firmware. Two board
-targets are built from this repository:
+Educational, **passive (receive-only by default)** radio "sonar" firmware.
+An optional node link (off at boot, own devices only, no third-party capture)
+can send encrypted ESP-NOW frames between your own boards for presence
+sensing; see [docs/NODE-LINK.md](docs/NODE-LINK.md). Two board targets are
+built from this repository:
 
 - `cyd` — ESP32-2432S028 "Cheap Yellow Display" (ILI9341 320x240, XPT2046
   touch, 4 MB flash).
@@ -80,8 +83,10 @@ reference renders and older host renders are archived in
 - BLE: **passive** scan (no scan requests). The NimBLE central/peripheral/broadcaster
   roles are compiled out, so no GATT connection is possible.
 - Never transmits on its own: no `esp_wifi_80211_tx`, no deauth, no spam, no jamming.
-  The only radio emission is the Wi-Fi client connection of a LAN update
-  session you open yourself on the device (see *Updating over the local network*).
+  Radio emission happens only after a gesture on the device: the Wi-Fi client
+  connection of a LAN update session (see *Updating over the local network*),
+  or the optional node link to your own paired boards (ESP-NOW, encrypted,
+  EU channels 1-13, 20 dBm cap; [docs/NODE-LINK.md](docs/NODE-LINK.md)).
 - MAC addresses are replaced by `SHA-256(random per-boot salt || MAC)`. The salt
   lives in RAM only, so IDs cannot be linked across reboots.
 - **Nothing is stored by default**: no flash or SD logging. On CYD, wardriving
