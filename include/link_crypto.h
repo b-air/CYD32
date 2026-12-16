@@ -17,4 +17,8 @@ void wipe(void *p, size_t n);
 // little-endian (RFC 7748). shared() fails on an all-zero result.
 bool publicKey(uint8_t priv[32], uint8_t pub[32]);
 bool shared(const uint8_t priv[32], const uint8_t peerPub[32], uint8_t out[32]);
+// Known-answer test of this build's crypto path (mbedtls 2.x or PSA): the
+// RFC 7748 section 6.1 X25519 vectors (both public keys, shared secret both
+// ways) and RFC 4231 test case 1 (HMAC-SHA256). Run before every pairing.
+bool selfTest();
 }
