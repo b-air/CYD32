@@ -30,12 +30,14 @@ uint8_t self[6] = {};
 // Node role.
 uint8_t peer[6] = {};
 uint8_t nodeLmk[kKeyLen] = {};
-uint32_t seq = 0, lastTx = 0, sent = 0, sendErr = 0;
+uint32_t epoch = 0, seq = 0, lastTx = 0, sent = 0, sendErr = 0;  // epoch: NVS, +1 per start
 
 // Receiver role. Written only while ESP-NOW is down; read by the Wi-Fi task.
 link_store::Node wl[kMaxNodes];
 volatile uint8_t wlN = 0;
 volatile uint32_t lastSeq[kMaxNodes];
+volatile uint32_t lastEpoch[kMaxNodes];
+volatile bool epochDirty = false;  // persisted from loop(), never from the Wi-Fi task
 volatile uint32_t authMs[kMaxNodes];
 
 int indexOf(const uint8_t mac[6]) {
@@ -45,10 +47,12 @@ int indexOf(const uint8_t mac[6]) {
   return -1;
 }
 
-bool beatTag(const uint8_t lmk[kKeyLen], uint32_t s, uint8_t out[kTagLen]) {
-  uint8_t msg[8], mac[32];
+// HMAC-SHA256(LMK, magic || epoch || seq), truncated.
+bool beatTag(const uint8_t lmk[kKeyLen], uint32_t e, uint32_t s, uint8_t out[kTagLen]) {
+  uint8_t msg[12], mac[32];
   memcpy(msg, kBeatMagic, 4);
-  memcpy(msg + 4, &s, 4);
+  memcpy(msg + 4, &e, 4);
+  memcpy(msg + 8, &s, 4);
   if (!link_crypto::hmac(lmk, kKeyLen, msg, sizeof msg, mac)) return false;
   memcpy(out, mac, kTagLen);
   link_crypto::wipe(mac, sizeof mac);
@@ -63,14 +67,20 @@ void handleRecv(const uint8_t *mac, const uint8_t *data, int len) {
     Beat b;
     memcpy(&b, data, sizeof b);
     uint8_t want[kTagLen];
-    // Counters restart when a node is switched on again: after 3 s of silence
-    // the next authenticated beat resynchronises the counter.
-    const uint32_t now = millis();
-    const bool resync = !authMs[i] || (uint32_t)(now - authMs[i]) > 3 * kFreshMs;
-    if (memcmp(b.magic, kBeatMagic, 4) != 0 || (!resync && b.seq <= lastSeq[i]) || !beatTag(wl[i].lmk, b.seq, want) ||
+    // Only strictly increasing (epoch, seq) pairs: no resynchronisation, so a
+    // recorded beat can never be replayed. A node bumps its epoch in NVS at
+    // every start; the epoch stored here at LINK start counts as used up.
+    const uint32_t e = b.epoch, s = b.seq;
+    const bool newer = e > lastEpoch[i] || (e == lastEpoch[i] && s > lastSeq[i]);
+    if (memcmp(b.magic, kBeatMagic, 4) != 0 || !newer || !beatTag(wl[i].lmk, e, s, want) ||
         !link_crypto::equal(want, b.tag, kTagLen))
       return;
-    lastSeq[i] = b.seq;
+    if (e != lastEpoch[i]) {
+      lastEpoch[i] = e;
+      epochDirty = true;
+    }
+    lastSeq[i] = s;
+    const uint32_t now = millis();
     authMs[i] = now ? now : 1;
     return;
   }
@@ -171,6 +181,13 @@ State startNode() {
     st = NOT_PAIRED;
     return st;
   }
+  // New epoch, written to NVS before the first beat (anti-replay).
+  if (!link_store::nextEpoch(epoch)) {
+    link_crypto::wipe(pmk, sizeof pmk);
+    link_crypto::wipe(nodeLmk, sizeof nodeLmk);
+    fail("nvs");
+    return st;
+  }
   bool ok = radioUp();
   if (ok && esp_now_set_pmk(pmk) != ESP_OK) ok = fail("pmk");
   link_crypto::wipe(pmk, sizeof pmk);
@@ -198,7 +215,14 @@ State startReceiver() {
   }
   memcpy(wl, tmp, sizeof tmp);
   link_crypto::wipe(tmp, sizeof tmp);
-  for (uint8_t i = 0; i < kMaxNodes; i++) { lastSeq[i] = 0; authMs[i] = 0; }
+  uint32_t ep[kMaxNodes] = {};
+  link_store::loadEpochs(ep, n);
+  for (uint8_t i = 0; i < kMaxNodes; i++) {
+    lastEpoch[i] = ep[i];
+    lastSeq[i] = UINT32_MAX;  // the stored epoch is closed: a node must start a new one
+    authMs[i] = 0;
+  }
+  epochDirty = false;
   bool ok = radioUp();
   if (ok && esp_now_set_pmk(pmk) != ESP_OK) ok = fail("pmk");
   link_crypto::wipe(pmk, sizeof pmk);
@@ -214,7 +238,16 @@ State startReceiver() {
   return st;
 }
 
+static void persistEpochs() {
+  if (!epochDirty) return;
+  epochDirty = false;
+  uint32_t ep[kMaxNodes];
+  for (uint8_t i = 0; i < kMaxNodes; i++) ep[i] = lastEpoch[i];
+  link_store::saveEpochs(ep, wlN);  // only when an epoch changed (flash wear)
+}
+
 void stop() {
+  if (st == RX) persistEpochs();
   wlN = 0;
   radioDown();
   link_crypto::wipe(wl, sizeof wl);
@@ -223,12 +256,17 @@ void stop() {
 }
 
 void loop(uint32_t now) {
+  if (st == RX) {
+    persistEpochs();
+    return;
+  }
   if (st != TX || (uint32_t)(now - lastTx) < kTxPeriodMs) return;
   lastTx = now;
   Beat b;
   memcpy(b.magic, kBeatMagic, 4);
+  b.epoch = epoch;
   b.seq = ++seq;
-  if (!beatTag(nodeLmk, b.seq, b.tag)) { sendErr++; return; }
+  if (!beatTag(nodeLmk, b.epoch, b.seq, b.tag)) { sendErr++; return; }
   if (esp_now_send(peer, reinterpret_cast<const uint8_t *>(&b), sizeof b) == ESP_OK) sent++;
   else sendErr++;
 }

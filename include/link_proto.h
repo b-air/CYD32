@@ -38,10 +38,11 @@ enum Role : uint8_t { ROLE_NONE = 0, ROLE_RECEIVER = 1, ROLE_NODE = 2 };
 // Node heartbeat, unicast, ESP-NOW encrypted (CCMP) and HMAC-tagged.
 struct __attribute__((packed)) Beat {
   char magic[4];          // "CYN1"
-  uint32_t seq;           // strictly increasing per power-on
-  uint8_t tag[kTagLen];   // HMAC-SHA256(LMK, magic || seq), truncated
+  uint32_t epoch;         // node start counter, kept in NVS (+1 per start)
+  uint32_t seq;           // strictly increasing within an epoch
+  uint8_t tag[kTagLen];   // HMAC-SHA256(LMK, magic || epoch || seq), truncated
 };
-static_assert(sizeof(Beat) == 16, "Beat layout");
+static_assert(sizeof(Beat) == 20, "Beat layout");
 // Pairing frames: broadcast, unencrypted, only inside a 30 s window opened by
 // a gesture. Public keys only (X25519); the key material never travels in clear.
 struct __attribute__((packed)) Hello {

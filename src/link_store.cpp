@@ -32,6 +32,38 @@ uint8_t loadReceiver(uint8_t pmk[kKeyLen], Node *nodes) {
   if (!n) link_crypto::wipe(pmk, kKeyLen);
   return n;
 }
+bool nextEpoch(uint32_t &epoch) {
+  Preferences p;
+  if (!p.begin(kNs, false)) return false;
+  const uint32_t e = p.getUInt("ndepoch", 0);
+  bool ok = e < UINT32_MAX;
+  if (ok) ok = p.putUInt("ndepoch", e + 1) == sizeof(uint32_t);
+  p.end();
+  if (ok) epoch = e + 1;
+  return ok;
+}
+void loadEpochs(uint32_t *epochs, uint8_t n) {
+  for (uint8_t i = 0; i < n && i < kMaxNodes; i++) epochs[i] = 0;
+  Preferences p;
+  if (!p.begin(kNs, true)) return;
+  uint32_t tmp[kMaxNodes] = {};
+  const size_t len = p.isKey("rxepochs") ? p.getBytesLength("rxepochs") : 0;
+  if (len && len <= sizeof tmp && len % sizeof(uint32_t) == 0 && p.getBytes("rxepochs", tmp, len) == len)
+    for (uint8_t i = 0; i < n && i < len / sizeof(uint32_t); i++) epochs[i] = tmp[i];
+  p.end();
+}
+bool saveEpochs(const uint32_t *epochs, uint8_t n) {
+  if (!n || n > kMaxNodes) return false;
+  Preferences p;
+  if (!p.begin(kNs, false)) return false;
+  uint32_t cur[kMaxNodes] = {};
+  const size_t want = n * sizeof(uint32_t);
+  const bool same = p.isKey("rxepochs") && p.getBytesLength("rxepochs") == want && p.getBytes("rxepochs", cur, want) == want &&
+                    memcmp(cur, epochs, want) == 0;
+  const bool ok = same || p.putBytes("rxepochs", epochs, want) == want;
+  p.end();
+  return ok;
+}
 bool loadNode(uint8_t peer[6], uint8_t pmk[kKeyLen], uint8_t lmk[kKeyLen]) {
   Preferences p;
   if (!p.begin(kNs, true)) return false;
