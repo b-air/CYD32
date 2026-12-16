@@ -18,6 +18,8 @@ Install steps: [docs/INSTALL.md](docs/INSTALL.md).
   per whitelisted node and no longer shows `NOT ENOUGH FRAMES` on that link.
   Pairing: X25519 in a 30 s window, 6-digit code to compare, keys in NVS.
   See docs/NODE-LINK.md.
+- CardputerZero: RSSI of your own nodes from `~/.config/cyd32/nodes.txt`
+  (at most 4 addresses; every other sender is dropped).
 - Sonar stays the home view. An attention line above it shows the strongest
   TRK, FLOCK or Remote ID contact, or `nothing notable`. On the CYD the CLOSE
   ring pulses while a notable is showing.

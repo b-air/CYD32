@@ -305,3 +305,123 @@ uint16_t lookup_mhz(uint32_t id) {
   return 0;
 }
 }  // namespace cz
+
+namespace cz {
+namespace {
+struct NodeSeen {
+  int16_t avg_x4 = 0;  // smoothed RSSI, quarter dB
+  uint32_t last_ms = 0;
+  bool on = false;
+};
+NodeSeen node_seen[kMaxNodeMacs];
+int node_count = 0;
+int hexv(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+bool mac_token(const std::string &t, uint8_t mac[6]) {
+  if (t.size() != 17) return false;
+  for (int i = 0; i < 6; i++) {
+    const int hi = hexv(t[i * 3]), lo = hexv(t[i * 3 + 1]);
+    if (hi < 0 || lo < 0) return false;
+    if (i < 5 && t[i * 3 + 2] != ':') return false;
+    mac[i] = (uint8_t)((hi << 4) | lo);
+  }
+  return true;
+}
+}  // namespace
+
+bool parse_node_list(const std::string &text, NodeList &out) {
+  out = NodeList{};
+  std::string tok;
+  bool comment = false;
+  auto flush = [&]() -> bool {
+    if (tok.empty()) return true;
+    if (out.n >= kMaxNodeMacs || !mac_token(tok, out.mac[out.n])) return false;
+    out.n++;
+    tok.clear();
+    return true;
+  };
+  for (char c : text) {
+    if (c == '\n') comment = false;
+    if (comment) continue;
+    if (c == '#') { if (!flush()) return false; comment = true; continue; }
+    if (c == ' ' || c == ',' || c == '\n' || c == '\r' || c == '\t') {
+      if (!flush()) return false;
+      continue;
+    }
+    if (tok.size() > 17) return false;
+    tok += c;
+  }
+  return flush();
+}
+
+std::string node_list_cmd(const NodeList &l) {
+  std::string s = "NODES ";
+  char b[18];
+  for (int i = 0; i < l.n && i < kMaxNodeMacs; i++) {
+    snprintf(b, sizeof b, "%02x:%02x:%02x:%02x:%02x:%02x", l.mac[i][0], l.mac[i][1], l.mac[i][2], l.mac[i][3], l.mac[i][4],
+             l.mac[i][5]);
+    if (i) s += ",";
+    s += b;
+  }
+  return s;
+}
+
+int match_node_frame(const uint8_t *p, size_t n, const NodeList &l, int8_t &rssi, uint16_t &mhz) {
+  if (l.n <= 0) return -1;
+  RadioMeta meta;
+  if (!radiotap(p, n, meta)) return -1;
+  size_t len = n - meta.skip;
+  if (meta.fcs) {
+    if (len < 4) return -1;
+    len -= 4;
+  }
+  if (len < 24) return -1;
+  const uint8_t *f = p + meta.skip;
+  if ((f[0] & 0xFC) != 0xD0) return -1;  // management / action only
+  // Whitelist first: the sender address decides before anything else is read.
+  int idx = -1;
+  for (int i = 0; i < l.n && i < kMaxNodeMacs; i++)
+    if (memcmp(f + 10, l.mac[i], 6) == 0) idx = i;
+  if (idx < 0) return -1;
+  rssi = meta.rssi;
+  mhz = meta.mhz;
+  return idx;
+}
+
+void node_rssi_reset() {
+  for (auto &s : node_seen) s = NodeSeen{};
+  node_count = 0;
+}
+
+void node_rssi_note(int idx, int8_t rssi, uint32_t now_ms) {
+  if (idx < 0 || idx >= kMaxNodeMacs) return;
+  if (idx + 1 > node_count) node_count = idx + 1;
+  NodeSeen &s = node_seen[idx];
+  const bool fresh = !s.on || (uint32_t)(now_ms - s.last_ms) > 3000;
+  s.avg_x4 = fresh ? (int16_t)(rssi * 4) : (int16_t)((s.avg_x4 * 3 + rssi * 4) / 4);
+  s.last_ms = now_ms;
+  s.on = true;
+}
+
+bool node_rssi_line(char *out, size_t n, uint32_t now_ms) {
+  if (!out || n < 2) return false;
+  out[0] = 0;
+  if (node_count <= 0) return false;
+  size_t w = 0;
+  for (int i = 0; i < node_count && w + 1 < n; i++) {
+    const NodeSeen &s = node_seen[i];
+    int r;
+    if (s.on && (uint32_t)(now_ms - s.last_ms) <= 3000)
+      r = snprintf(out + w, n - w, "%sN%d %d", i ? " " : "", i + 1, s.avg_x4 / 4);
+    else
+      r = snprintf(out + w, n - w, "%sN%d --", i ? " " : "", i + 1);
+    if (r < 0) break;
+    w += (size_t)r;
+  }
+  return true;
+}
+}  // namespace cz
