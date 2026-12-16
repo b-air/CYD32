@@ -4,12 +4,24 @@
 
 All builds so far are **pre-releases** for testing, with two targets each:
 `cyd` (ESP32-2432S028) and `m5stack-stopwatch` (M5Stack StopWatch, C152).
-The firmware is receive-only in every build. The repository is public: the
+The firmware is receive-only by default in every build (the optional node
+link sends only after a gesture, see docs/NODE-LINK.md). The repository is public: the
 release links work without signing in to GitHub.
 Install steps: [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Unreleased
 
+- New target `esp32c5-node`: headless ESP-NOW node on the ESP32-C5-DevKitC-1
+  (BOOT long press, RGB LED, 2.4 GHz forced).
+- Optional node link (off at boot, own devices only, no third-party capture):
+  PRESENCE gets `LINK`, `NODE`, `PAIR` and `WIPE` (long holds). A node sends
+  20 encrypted ESP-NOW frames per second to its paired receiver (EU channels
+  1-13, channel 6, 8 dBm, 20 dBm cap); the receiver keeps one CSI baseline
+  per whitelisted node and no longer shows `NOT ENOUGH FRAMES` on that link.
+  Pairing: X25519 in a 30 s window, 6-digit code to compare, keys in NVS.
+  See docs/NODE-LINK.md.
+- CardputerZero: RSSI of your own nodes from `~/.config/cyd32/nodes.txt`
+  (at most 4 addresses; every other sender is dropped).
 - Sonar stays the home view. An attention line above it shows the strongest
   TRK, FLOCK or Remote ID contact, or `nothing notable`. On the CYD the CLOSE
   ring pulses while a notable is showing.

@@ -645,6 +645,51 @@ static void test_hop_freq(const std::string &bin) {
   CHECK(out.find("ERR not armed") != std::string::npos);
 }
 
+static void test_nodes() {
+  cz::NodeList l;
+  CHECK(cz::parse_node_list("# my nodes\nde:ad:be:ef:00:01\nDE:AD:BE:EF:00:02, ", l) && l.n == 2);
+  CHECK(cz::node_list_cmd(l) == "NODES de:ad:be:ef:00:01,de:ad:be:ef:00:02");
+  cz::NodeList bad;
+  CHECK(!cz::parse_node_list("de:ad:be:ef:00", bad));
+  CHECK(!cz::parse_node_list("a:b:c:d:e:f:0", bad));
+  CHECK(!cz::parse_node_list("02:00:00:00:00:01 02:00:00:00:00:02 02:00:00:00:00:03 02:00:00:00:00:04 02:00:00:00:00:05", bad));
+  auto action = [](const uint8_t src[6]) {
+    std::vector<uint8_t> f(24, 0);
+    f[0] = 0xD0;  // management, action
+    f[1] = 0x40;  // protected (ESP-NOW CCMP)
+    for (int i = 0; i < 6; i++) { f[4 + i] = 0x11; f[10 + i] = src[i]; f[16 + i] = 0xFF; }
+    for (int i = 0; i < 24; i++) f.push_back((uint8_t)i);
+    return f;
+  };
+  const uint8_t ours[6] = {0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x02};
+  const uint8_t other[6] = {0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x09};
+  auto rt = radiotap((1u << 3) | (1u << 5), 2437, (int8_t)-52, false);
+  auto fr = action(ours);
+  rt.insert(rt.end(), fr.begin(), fr.end());
+  int8_t r = 0;
+  uint16_t mhz = 0;
+  CHECK(cz::match_node_frame(rt.data(), rt.size(), l, r, mhz) == 1 && r == -52 && mhz == 2437);
+  auto rt2 = radiotap((1u << 3) | (1u << 5), 2437, (int8_t)-40, false);
+  auto fr2 = action(other);
+  rt2.insert(rt2.end(), fr2.begin(), fr2.end());
+  r = 0;
+  CHECK(cz::match_node_frame(rt2.data(), rt2.size(), l, r, mhz) == -1 && r == 0);  // not ours: dropped, nothing read
+  auto rt3 = radiotap((1u << 3) | (1u << 5), 2437, (int8_t)-40, false);
+  std::vector<uint8_t> ies = {0, 0};
+  auto b = beacon(ours, ies, 0x0001, false);
+  rt3.insert(rt3.end(), b.begin(), b.end());
+  CHECK(cz::match_node_frame(rt3.data(), rt3.size(), l, r, mhz) == -1);  // only action frames
+  cz::NodeList empty;
+  CHECK(cz::match_node_frame(rt.data(), rt.size(), empty, r, mhz) == -1);
+  cz::node_rssi_reset();
+  char line[64];
+  CHECK(!cz::node_rssi_line(line, sizeof line, 1000));
+  cz::node_rssi_note(1, -52, 1000);
+  CHECK(cz::node_rssi_line(line, sizeof line, 1500) && std::string(line) == "N1 -- N2 -52");
+  CHECK(cz::node_rssi_line(line, sizeof line, 9000) && std::string(line) == "N1 -- N2 --");
+  cz::node_rssi_reset();
+}
+
 int main(int argc, char **argv) {
   const fs::path sys = fs::temp_directory_path() / "cyd32-awus-sys";
   make_sys(sys);
@@ -655,6 +700,7 @@ int main(int argc, char **argv) {
   test_ble();
   test_ux();
   test_hops();
+  test_nodes();
   std::string helper, sys_refused, restore_type, hop_freq;
   for (int i = 1; i + 1 < argc; i++) {
     if (std::string(argv[i]) == "--helper") helper = argv[i + 1];

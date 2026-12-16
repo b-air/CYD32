@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 CYD32 contributors
 // Privileged helper (CAP_NET_ADMIN, CAP_NET_RAW). The UI does not run as root.
 // Commands: detect, dry-arm, dry-restore, arm, restore, hop, serve.
+// serve also takes NODES <mac,...> (optional node link, own devices only).
 // Privileged modes always read real /sys. --sys is refused here; only
 // cyd32-radio-test and the unprivileged UI --dry-run may point at a fake tree.
 #include "radio.hpp"
@@ -148,6 +149,7 @@ int serve() {
     }
     armed_if.clear();
   };
+  cz::NodeList nodes;  // optional node link whitelist (NODES command), RAM only
   while (!g_stop) {
     pollfd fds[3];
     int nfd = 0;
@@ -274,6 +276,11 @@ int serve() {
         } else if (cmd == "RESTORE") {
           restore_now();
           std::cout << "OK\n" << std::flush;
+        } else if (cmd.compare(0, 6, "NODES ") == 0 || cmd == "NODES") {
+          cz::NodeList l;
+          const bool ok = cz::parse_node_list(cmd.size() > 6 ? cmd.substr(6) : std::string(), l);
+          if (ok) nodes = l;
+          std::cout << (ok ? "OK " + std::to_string(l.n) : std::string("ERR nodes")) << "\n" << std::flush;
         } else {
           std::cout << "ERR unknown\n" << std::flush;
         }
@@ -298,6 +305,14 @@ int serve() {
         return;
       }
       if (wifi) {
+        // Our own nodes: index and RSSI only, never the frame.
+        int8_t nr = 0;
+        uint16_t nmhz = 0;
+        const int ni = cz::match_node_frame(buf, (size_t)n, nodes, nr, nmhz);
+        if (ni >= 0) {
+          std::cout << "NODE " << ni << " " << (int)nr << "\n" << std::flush;
+          return;
+        }
         cz::RxFrame rx;
         if (cz::parse_monitor_frame(buf, (size_t)n, rx) && rx.accepted)
           std::cout << "FRAME " << hex_of(buf, (size_t)n) << "\n" << std::flush;
