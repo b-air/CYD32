@@ -29,7 +29,11 @@ to detect movement on that fixed path. A quiet room no longer means
   `src/presence.cpp`). Other frames are dropped on the spot; nothing of them
   is copied or kept.
 - **Encrypted and authenticated.** ESP-NOW CCMP with a per-install PMK and a
-  per-node LMK, plus an HMAC-SHA256 tag and a counter on every node frame.
+  per-node LMK, plus an HMAC-SHA256 tag over an (epoch, counter) pair on
+  every node frame. The receiver accepts only strictly increasing pairs.
+- **Crypto self-test.** Before every pairing the board checks its X25519 and
+  HMAC-SHA256 code against the RFC 7748 and RFC 4231 test vectors; on a
+  mismatch pairing stops with `self-test`.
 - **Keys from the device, never from the source.** Keys are drawn from the
   hardware RNG with the radio on and kept in NVS (namespace `cyd32link`). No
   key is in the repository. `include/secrets.h` is optional, git-ignored,
@@ -47,25 +51,45 @@ to detect movement on that fixed path. A quiet room no longer means
 
 1. Open PRESENCE on both devices. On the future node, hold `NODE` (it shows
    `NOT PAIRED`), then hold `PAIR`. On the receiver, hold `PAIR`.
-2. Within 30 s each device sends an ephemeral X25519 public key. Both compute
-   the same secret; the receiver sends its PMK wrapped under that secret.
+2. Within 30 s each device first sends a commitment to an ephemeral X25519
+   public key (`HMAC("CYD32-COMMIT", pub)`), and sends the key itself only
+   after it holds the other side's commitment. Both compute the same secret;
+   the receiver sends its PMK wrapped under that secret.
 3. Both screens show `CODE 123456`. **Compare the two codes.** If they match,
    hold `PAIR` again on each device to save the keys. If they differ, do
    nothing: the window closes and nothing is saved.
 
-`WIPE` (4 s hold) erases every link key of
-that device.
+`WIPE` (4 s hold) removes every link key and epoch of that device from NVS
+(`Preferences::clear`). This is a logical erase: the old bytes can stay in
+flash until NVS reuses the page. Only a full flash erase
+(`esptool.py erase_flash`) removes them physically.
 
 ### What pairing does not protect against
 
 - During the 30 s window an attacker in radio range could run a
-  man-in-the-middle. Comparing the 6-digit codes on both screens defeats it; a second
-  answering device aborts the pairing.
+  man-in-the-middle. Comparing the 6-digit codes on both screens defeats it.
+  The code alone is short (10^6 values): without the commitment an active
+  attacker could search about 10^6 X25519 keys for a matching code. The
+  commitment removes that search (each key is fixed before the other side's
+  key is known), and the main barrier stays the conflict check: a second
+  answering device, a second commitment or a key that does not match its
+  commitment aborts the pairing (`src/node_link.cpp`).
 - Keys sit in NVS without flash encryption: someone holding the device can
-  read them. Use `WIPE` before giving a device away.
+  read them. Use `WIPE`, then a full flash erase, before giving a device away.
 - The link reveals that two devices talk (addresses, timing), not what they
-  say. Counters restart when a node restarts; after 3 s of silence the
-  receiver accepts the new counter, which leaves a short replay window.
+  say.
+- Replay: every node start adds 1 to an epoch kept in NVS and written before
+  the first frame; the tag covers magic, epoch and counter. The receiver
+  accepts only strictly increasing (epoch, counter) pairs and keeps the last
+  epoch of each node in NVS (written only when it changes). At LINK start the
+  stored epoch counts as used up: **after restarting LINK, restart NODE on
+  each node** (hold `NODE` again) or the receiver shows `NO NODE SIGNAL`.
+- CSI from a spoofed address: the receiver reads CSI from any frame that
+  carries a paired node's address while that node is authenticated
+  (`src/presence.cpp`, CSI callback). A device that copies the address while
+  the real node runs can bias `CALM` / `MOTION`; it cannot keep a link
+  alive on its own. This is inherent: the ESP32 CSI callback does not say
+  whether the frame decrypted.
 
 ## CardputerZero: RSSI of your nodes
 
