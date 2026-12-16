@@ -17,6 +17,7 @@ to detect movement on that fixed path. A quiet room no longer means
 | Receiver (LINK) | CYD, StopWatch | Only 802.11 link-layer ACKs to its paired nodes |
 | Node (NODE) | CYD, StopWatch | 20 encrypted frames per second to its receiver |
 | Pairing (PAIR) | all | Public-key frames, only during a 30 s window |
+| RSSI reader | CardputerZero (AWUS dongle) | Nothing (monitor mode, receive-only) |
 
 ## Rules built into the firmware
 
@@ -96,3 +97,11 @@ flash until NVS reuses the page. Only a full flash erase
   alive on its own. This is inherent: the ESP32 CSI callback does not say
   whether the frame decrypted.
 
+## CardputerZero: RSSI of your nodes
+
+Write your node addresses (shown on the node's PRESENCE screen while
+`NODE ON AIR`, or on the serial console of a headless node), one per line,
+in `~/.config/cyd32/nodes.txt` (or the file named by `CYD32_NODES`). At
+most 4. The helper drops every other sender as soon as it reads the address
+and passes the app an index and an RSSI only. The radio line then shows
+`N1 -52 N2 --`. The monitor radio hops channels, so readings come in bursts.

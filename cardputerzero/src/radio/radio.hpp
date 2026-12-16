@@ -143,6 +143,28 @@ struct C5Backend {
 
 std::string join_cmd(const Cmd &c);
 
+// Optional node link: RSSI of the user's own CYD32 ESP-NOW nodes, read from
+// the monitor radio. Own devices only, no third-party capture: the address
+// list is written by the user (at most kMaxNodeMacs), and a frame from any
+// other sender is dropped as soon as its address is read. RAM only; no frame
+// and no RSSI value is stored or forwarded.
+constexpr int kMaxNodeMacs = 4;
+struct NodeList {
+  uint8_t mac[kMaxNodeMacs][6] = {};
+  int n = 0;
+};
+// "aa:bb:cc:dd:ee:ff" tokens separated by spaces, commas or new lines; '#'
+// starts a comment. False on any malformed token or more than kMaxNodeMacs.
+bool parse_node_list(const std::string &text, NodeList &out);
+std::string node_list_cmd(const NodeList &l);  // "NODES aa:bb:..,.." for the helper
+// Whitelist index of an 802.11 action frame (ESP-NOW) sent by one of our
+// nodes, with its radiotap RSSI and frequency; -1 for anything else.
+int match_node_frame(const uint8_t *p, size_t n, const NodeList &l, int8_t &rssi, uint16_t &mhz);
+void node_rssi_reset();
+void node_rssi_note(int idx, int8_t rssi, uint32_t now_ms);
+// "N1 -52 N2 --" for nodes heard in the last 3 s; false when no list is set.
+bool node_rssi_line(char *out, size_t n, uint32_t now_ms);
+
 // CardputerZero-only view of the shared detection table. Rotating addresses
 // reuse the first MAC of their group so the creature count and the indicative
 // angle stay put. Probe requests are marked so WIFI mode can keep access
