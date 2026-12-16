@@ -56,15 +56,16 @@ jobs:
           CYD32_VERSION: ${{ inputs.tag }}
           CYD32_SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
-          pio run -e cyd -e m5stack-stopwatch
+          pio run -e cyd -e m5stack-stopwatch -e esp32c5-node
           pio pkg list -e cyd > dist-deps-cyd.txt
           pio pkg list -e m5stack-stopwatch > dist-deps-m5stack-stopwatch.txt
+          pio pkg list -e esp32c5-node > dist-deps-esp32c5-node.txt
       - name: Assemble assets
         env:
           TAG: ${{ inputs.tag }}
         run: |
           mkdir -p dist
-          for env in cyd m5stack-stopwatch; do
+          for env in cyd m5stack-stopwatch esp32c5-node; do
             b=".pio/build/$env"
             cp "$b/firmware.bin" "dist/firmware-${env}.bin"
             cp "$b/bootloader.bin" "dist/bootloader-${env}.bin"
@@ -79,10 +80,12 @@ jobs:
           cp dist-deps-cyd.txt "lock/cyd32-${TAG}/dependencies.lock.txt"
           cp dist-deps-cyd.txt "lock/cyd32-${TAG}/dependencies-cyd.lock.txt"
           cp dist-deps-m5stack-stopwatch.txt "lock/cyd32-${TAG}/dependencies-m5stack-stopwatch.lock.txt"
+          cp dist-deps-esp32c5-node.txt "lock/cyd32-${TAG}/dependencies-esp32c5-node.lock.txt"
           tar -rf "dist/cyd32-${TAG}-source.tar" -C lock \
             "cyd32-${TAG}/dependencies.lock.txt" \
             "cyd32-${TAG}/dependencies-cyd.lock.txt" \
-            "cyd32-${TAG}/dependencies-m5stack-stopwatch.lock.txt"
+            "cyd32-${TAG}/dependencies-m5stack-stopwatch.lock.txt" \
+            "cyd32-${TAG}/dependencies-esp32c5-node.lock.txt"
           gzip -9n "dist/cyd32-${TAG}-source.tar"
       - name: SBOM
         uses: anchore/sbom-action@df80a981bc6edbc4e220a492d3cbe9f5547a6e75 # v0.17.9
@@ -104,11 +107,15 @@ jobs:
         run: |
           src="dist/cyd32-${TAG}-source.tar.gz"
           test -s "$src" || { echo "::error::source archive missing"; exit 1; }
-          for f in platformio.ini partitions.csv partitions_stopwatch.csv src/main.cpp scripts/pio_pre_build.py LICENSE NOTICE dependencies.lock.txt dependencies-cyd.lock.txt dependencies-m5stack-stopwatch.lock.txt; do
+          for f in platformio.ini partitions.csv partitions_stopwatch.csv src/main.cpp scripts/pio_pre_build.py LICENSE NOTICE dependencies.lock.txt dependencies-cyd.lock.txt dependencies-m5stack-stopwatch.lock.txt dependencies-esp32c5-node.lock.txt; do
             tar -tzf "$src" | grep -q "^cyd32-${TAG}/$f$" || { echo "::error::source archive lacks $f"; exit 1; }
           done
-          grep -q "firmware-cyd.bin" dist/SHA256SUMS
-          grep -q "firmware-m5stack-stopwatch.bin" dist/SHA256SUMS
+          for env in cyd m5stack-stopwatch esp32c5-node; do
+            for f in bootloader partitions boot_app0 firmware; do
+              grep -q " ${f}-${env}.bin\$" dist/SHA256SUMS || { echo "::error::SHA256SUMS lacks ${f}-${env}.bin"; exit 1; }
+            done
+          done
+          grep -q " sbom.spdx.json\$" dist/SHA256SUMS || { echo "::error::SHA256SUMS lacks sbom.spdx.json"; exit 1; }
           grep -q "cyd32-${TAG}-source.tar.gz" dist/SHA256SUMS
       - name: Build provenance
         if: github.event.repository.visibility == 'public'
@@ -133,4 +140,4 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --verify-tag --prerelease --latest=false \
-            --notes "Unsigned firmware builds. OTA is unsigned, LAN-only, for my own devices: install this build over USB first (docs/INSTALL.md), then later updates can use the LAN update session (README, Updating over the local network). Full corresponding source: cyd32-${TAG}-source.tar.gz."
+            --notes "Unsigned firmware builds. OTA is unsigned, LAN-only, for my own devices: install this build over USB first (docs/INSTALL.md), then later updates can use the LAN update session (README, Updating over the local network). Full corresponding source: cyd32-${TAG}-source.tar.gz. Headless ESP32-C5 node (esp32c5-node): bootloader-esp32c5-node.bin at 0x2000, partitions-esp32c5-node.bin at 0x8000, boot_app0-esp32c5-node.bin at 0xe000, firmware-esp32c5-node.bin at 0x10000 (docs/INSTALL.md)."
