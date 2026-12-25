@@ -11,6 +11,11 @@ Install steps: [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Unreleased
 
+- Remote ID (ASTM F3411) over Wi-Fi NAN is detected: a Management Action frame
+  (subtype 13) carrying a NAN Service Discovery Frame whose Service Descriptor
+  Attribute has the OpenDroneID Service ID is counted as a drone, on the CYD,
+  the StopWatch and the CardputerZero port. Other action frames are ignored.
+
 - New target `esp32c5-node`: headless ESP-NOW node on the ESP32-C5-DevKitC-1
   (BOOT long press, RGB LED, 2.4 GHz forced).
 - Optional node link (off at boot, own devices only, no third-party capture):
