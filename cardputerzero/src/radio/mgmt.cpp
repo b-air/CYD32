@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 CYD32 contributors
 // Userspace twin of the ESP32 management filter (src/scanner.cpp): radiotap +
-// 802.11, then beacons, probe responses and probe requests only. Data, control
+// 802.11, then beacons, probe responses, probe requests and Remote ID NAN action frames only. Data, control
 // and other management subtypes are dropped. Nothing here transmits.
 #include "radio.hpp"
 #include "bearing.h"
 #include "privacy.h"
 #include "signatures.h"
+#include "remote_id_nan.h"
 #include <stdio.h>
 #include <string.h>
 namespace cz {
@@ -197,6 +198,18 @@ bool parse_monitor_frame(const uint8_t *p, size_t n, RxFrame &out) {
     out.kind = rid ? det::DRONE : det::WIFI;
     out.traits = traits;
     out.badges = badges;
+  } else if (subtype == 13) {  // action frame: NAN Service Discovery (Remote ID) only
+    // len already excludes the FCS when radiotap says it is present.
+    const int body_len = (int)len > 24 ? (int)len - 24 : 0;
+    if (hasRemoteIdNanAction(f + 24, body_len)) {
+      uint8_t badges = sig::wifi(mac, nullptr, 0);
+      if (bearing::isRandomized(mac)) badges |= sig::RANDOM_ADDR;
+      out.accepted = true;
+      out.kind = det::DRONE;
+      out.traits = band;
+      out.badges = badges;
+    }
+    // Other action frames stay unaccepted (node-link frames are handled apart).
   } else if (subtype == 4) {
     const int ie_len = (int)len > 24 ? (int)len - 24 : 0;
     uint8_t traits = band;
