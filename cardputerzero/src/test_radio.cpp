@@ -285,6 +285,51 @@ static void test_frames() {
   CHECK(!(drone.traits & det::traitBit(det::G24)));
   CHECK(drone.badges & sig::FLOCK);
 
+  // Remote ID over Wi-Fi NAN: action frame (subtype 13) carrying a NAN SDF
+  // with the OpenDroneID Service ID -> drone, transmitter = addr2.
+  auto action = [&](const std::vector<uint8_t> &body) {
+    std::vector<uint8_t> f;
+    put(f, 0xD0); put(f, 0x00); put16(f, 0);
+    for (int i = 0; i < 6; i++) put(f, 0xFF);          // addr1
+    for (int i = 0; i < 6; i++) put(f, addr[i]);       // addr2
+    for (int i = 0; i < 6; i++) put(f, 0x50);          // addr3
+    put16(f, 0);
+    f.insert(f.end(), body.begin(), body.end());
+    auto out = radiotap((1u << 3) | (1u << 5), 2437, (int8_t)-48, false);
+    out.insert(out.end(), f.begin(), f.end());
+    return out;
+  };
+  const std::vector<uint8_t> nan_rid = {0x04, 0x09, 0x50, 0x6F, 0x9A, 0x13,
+                                        0x00, 0x03, 0x00, 0x11, 0x22, 0x03,        // Master Indication
+                                        0x03, 0x09, 0x00,                          // Service Descriptor
+                                        0x88, 0x69, 0x19, 0x9D, 0x92, 0x09, 0x01, 0x00, 0x10};
+  auto nan = action(nan_rid);
+  cz::RxFrame nanrx;
+  CHECK(cz::parse_monitor_frame(nan.data(), nan.size(), nanrx));
+  CHECK(nanrx.accepted && nanrx.kind == det::DRONE);
+  CHECK(memcmp(nanrx.mac, addr, 6) == 0);
+  CHECK(nanrx.rssi == -48 && nanrx.channel == 6);
+  CHECK(nanrx.traits == det::traitBit(det::G24));
+  CHECK(nanrx.badges & sig::RANDOM_ADDR);
+
+  // Same NAN SDF with another Service ID, and a truncated NAN frame: ignored.
+  std::vector<uint8_t> nan_other = nan_rid;
+  nan_other[15] ^= 0x01;
+  auto other = action(nan_other);
+  cz::RxFrame otherrx;
+  CHECK(cz::parse_monitor_frame(other.data(), other.size(), otherrx));
+  CHECK(!otherrx.accepted);
+  std::vector<uint8_t> nan_short(nan_rid.begin(), nan_rid.end() - 6);
+  auto shrt = action(nan_short);
+  cz::RxFrame shrtrx;
+  CHECK(cz::parse_monitor_frame(shrt.data(), shrt.size(), shrtrx));
+  CHECK(!shrtrx.accepted);
+  // Non-NAN action frame (plain public action) is ignored.
+  auto plain = action({0x04, 0x09});
+  cz::RxFrame plainrx;
+  CHECK(cz::parse_monitor_frame(plain.data(), plain.size(), plainrx));
+  CHECK(!plainrx.accepted);
+
   privacy::begin();
   det::begin();
   cz::ingest_frame(rx);

@@ -94,7 +94,8 @@ reference renders and older host renders are archived in
   upload. The StopWatch has no microSD slot: wardriving there logs to a fixed
   RAM table of salted IDs (cleared at reboot, oldest dropped when full), never
   to flash, NVS or a network.
-- Remote ID (ASTM F3411) beacons over Wi-Fi and BLE are counted as drones.
+- Remote ID (ASTM F3411) over Wi-Fi (beacon vendor IE, or NAN Service Discovery
+  action frames) and over BLE is counted as drones.
 - The sonar radius is the smoothed RSSI. The angle is **indicative**: an
   unsalted FNV-1a hash of the address, identical on every CYD32, not a
   direction (see [docs/SONAR.md](docs/SONAR.md)).

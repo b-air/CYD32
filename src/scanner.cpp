@@ -4,6 +4,7 @@
 #include "bearing.h"
 #include "detections.h"
 #include "signatures.h"
+#include "remote_id_nan.h"
 #include <Arduino.h>
 #include <NimBLEDevice.h>
 #include <esp_wifi.h>
@@ -165,6 +166,15 @@ void promiscCb(void *buf, wifi_promiscuous_pkt_type_t type) {
     if (bearing::isRandomized(f + 10)) badges |= sig::RANDOM_ADDR;
     if (subtype == 8 && !rid) noteBeacon(ch, rssi);
     det::report(rid ? det::DRONE : det::WIFI, f + 10, rssi, ch, traits, badges);
+  } else if (subtype == 13) {                  // action frame: NAN Service Discovery (Remote ID) only
+    // sig_len includes the 4-byte FCS. Other action frames are ignored, never
+    // counted as Wi-Fi devices.
+    if (len < 24 + 4) return;
+    const int bodyLen = len - 24 - 4;
+    if (!hasRemoteIdNanAction(f + 24, bodyLen)) return;
+    uint8_t badges = sig::wifi(f + 10, nullptr, 0);
+    if (bearing::isRandomized(f + 10)) badges |= sig::RANDOM_ADDR;
+    det::report(det::DRONE, f + 10, rssi, ch, band, badges);  // transmitter = addr2
   } else if (subtype == 4) {                   // probe request (client device)
     const int ieLen = len > 28 ? len - 24 - 4 : 0;
     uint8_t traits = band;
