@@ -32,9 +32,15 @@ Install steps: [docs/INSTALL.md](docs/INSTALL.md).
   OTA, PRESENCE and help/ESC overlays, and never shown for low-confidence,
   SKIM or unconfirmed PLAUD signals.
 - Device lists and details show `SNAP` instead of `META` for a Snap device.
-- CardputerZero UI: qualify `NodeList` and the node RSSI helpers with `cz::`
-  in `live.cpp` (they are used from an anonymous namespace). Without this the
+- `cardputerzero/src/live.cpp` (necessary build fix outside the initial scope):
+  qualify `NodeList` and the node RSSI helpers with `cz::`
+  (they are used from an anonymous namespace). Without this the
   UI target does not compile on main; the CI job builds with the UI off.
+- `platformio.ini` (necessary build fix outside the initial scope): LovyanGFX
+  1.2.0 and M5GFX 0.2.35, no longer available from the PlatformIO registry,
+  are fetched from their official GitHub repositories, pinned to the full
+  commit of each release tag. M5GFX is listed before M5Unified so only that
+  copy is installed. Versions, partitions, platforms and options are unchanged.
 
 - Remote ID (ASTM F3411) over Wi-Fi NAN is detected: a Management Action frame
   (subtype 13) carrying a NAN Service Discovery Frame whose Service Descriptor
