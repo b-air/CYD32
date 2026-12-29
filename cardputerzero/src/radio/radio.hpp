@@ -51,6 +51,7 @@ struct RxFrame {
   uint16_t mhz = 0;
   uint8_t traits = 0;
   uint8_t badges = 0;
+  uint8_t maker = 0;
   bool fcs = false;
 };
 
@@ -60,6 +61,7 @@ struct AdvReport {
   bool remote_id = false;
   uint8_t traits = 0;
   uint8_t badges = 0;
+  uint8_t maker = 0;
   char name[32] = {};
   bool spp = false;  // 0x1101 already in this advertisement
   int trk_lv = 0;    // 1 high, 2 low

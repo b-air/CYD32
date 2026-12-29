@@ -369,7 +369,7 @@ static void test_ble() {
   std::vector<uint8_t> evt = {0x04, 0x3E, 0, 0x02, 0x01, 0x00, 0x01};
   const uint8_t le[6] = {0x66, 0x55, 0x44, 0x33, 0x22, 0x11};
   evt.insert(evt.end(), le, le + 6);
-  const uint8_t ad[] = {0x02, 0x01, 0x06, 0x04, 0xFF, 0x4C, 0x00, 0x12};
+  const uint8_t ad[] = {0x02, 0x01, 0x06, 0x07, 0xFF, 0x4C, 0x00, 0x12, 0x02, 0x10, 0x05};
   evt.push_back(sizeof ad);
   evt.insert(evt.end(), ad, ad + sizeof ad);
   evt.push_back((uint8_t)-60);
@@ -383,6 +383,56 @@ static void test_ble() {
   CHECK(adv[0].traits & det::traitBit(det::TRK));
   cz::ingest_adv(adv[0]);
   CHECK(det::counts().ble >= 1);
+
+  // iPhone (status & 0x30 == 0x00) and AirPods (0x30) must NOT be TRK.
+  // Separated frame (12 19) with type 0x00: ambiguous (Apple device or an
+  // OpenHaystack-style clone) -> TRK | LOW_CONF.
+  {
+    std::vector<uint8_t> e3 = {0x04, 0x3E, 0, 0x02, 0x01, 0x00, 0x01, 0x66, 0x55, 0x44, 0x33, 0x22, 0x12};
+    std::vector<uint8_t> ad3 = {0x1E, 0xFF, 0x4C, 0x00, 0x12, 0x19, 0x00};
+    ad3.resize(2 + 29, 0x00);
+    e3.push_back((uint8_t)ad3.size());
+    e3.insert(e3.end(), ad3.begin(), ad3.end());
+    e3.push_back((uint8_t)-62);
+    e3[2] = (uint8_t)(e3.size() - 3);
+    CHECK(cz::parse_le_adv_report(e3.data(), e3.size(), adv));
+    CHECK(adv.size() == 1 && (adv[0].badges & ~sig::RANDOM_ADDR) == (sig::TRK | sig::LOW_CONF) && adv[0].trk_lv == 2);
+  }
+  // Short near-owner frames (12 02): iPhone (0x00) and AirPods (0x30) are not TRK.
+  for (uint8_t st : {uint8_t(0x00), uint8_t(0x30)}) {
+    std::vector<uint8_t> e2 = {0x04, 0x3E, 0, 0x02, 0x01, 0x00, 0x01, 0x66, 0x55, 0x44, 0x33, 0x22, 0x12};
+    const uint8_t ad2[] = {0x07, 0xFF, 0x4C, 0x00, 0x12, 0x02, st, 0x01};
+    e2.push_back(sizeof ad2);
+    e2.insert(e2.end(), ad2, ad2 + sizeof ad2);
+    e2.push_back((uint8_t)-62);
+    e2[2] = (uint8_t)(e2.size() - 3);
+    CHECK(cz::parse_le_adv_report(e2.data(), e2.size(), adv));
+    CHECK(adv.size() == 1 && (adv[0].badges & sig::TRK) == 0 && adv[0].trk_lv == 0);
+  }
+
+  // Banner integration: 100x same device = 1 banner; low->high = 1 banner; PLAUD = 0; Teal != DRONE.
+  det::begin();
+  det::BannerEvt bev[det::kBannerRing];
+  const uint8_t vMac[6] = {0xE0, 0xA7, 0x00, 1, 2, 3};
+  for (int i = 0; i < 100; i++) det::report(det::WIFI, vMac, -55, 6, 0, sig::WATCH, sig::MAKER_VERKADA);
+  CHECK(det::pollBanners(bev, det::kBannerRing) == 1 && bev[0].maker == sig::MAKER_VERKADA);
+  // Low-conf first (logged, no banner), then upgraded to high-conf (1 banner).
+  const uint8_t fMac[6] = {0xB4, 0x1E, 0x52, 9, 8, 7};
+  det::report(det::WIFI, fMac, -60, 1, 0, sig::FLOCK | sig::LOW_CONF, sig::MAKER_FLOCK);
+  CHECK(det::pollBanners(bev, det::kBannerRing) == 0);
+  det::report(det::WIFI, fMac, -58, 1, 0, sig::FLOCK, sig::MAKER_FLOCK);
+  CHECK(det::pollBanners(bev, det::kBannerRing) == 1 && (bev[0].badges & sig::LOW_CONF) == 0);
+  det::report(det::WIFI, fMac, -57, 1, 0, sig::FLOCK, sig::MAKER_FLOCK);
+  CHECK(det::pollBanners(bev, det::kBannerRing) == 0);
+  // PLAUD never triggers a banner.
+  const uint8_t pMac[6] = {0x9C, 0x06, 0xCF, 4, 5, 6};
+  det::report(det::BLE, pMac, -50, 0, 0, sig::WATCH | sig::LOW_CONF, sig::MAKER_PLAUD);
+  CHECK(det::pollBanners(bev, det::kBannerRing) == 0);
+  // Teal OUI stays WIFI (never Remote ID / DRONE) and fires 1 banner.
+  const uint8_t tMac[6] = {0xB0, 0x30, 0xC8, 7, 8, 9};
+  det::report(det::WIFI, tMac, -52, 11, 0, sig::WATCH, sig::MAKER_TEAL);
+  CHECK(det::counts().drone == 0);
+  CHECK(det::pollBanners(bev, det::kBannerRing) == 1 && bev[0].maker == sig::MAKER_TEAL && bev[0].kind == det::WIFI);
 }
 
 static void test_ux() {

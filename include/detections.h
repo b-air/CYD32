@@ -32,13 +32,14 @@ struct Entry {
   uint8_t traits;     // Trait bits for this device (AP, band, ...). Sticky while the slot lives.
   uint8_t trailN;
   int8_t trail[kTrail];  // previous smoothed RSSI samples, newest first
+  uint8_t maker;         // sig::Maker id (uses existing tail padding, no size growth)
 };
 int8_t smoothed(const Entry &e);
 constexpr int kMax = 96;
 void begin();
 // Thread-safe (called from Wi-Fi/BLE callbacks). traits: Trait bits,
 // badges: sig::Badge bits (the scanner sets RANDOM_ADDR). mac is in display order.
-void report(Kind k, const uint8_t mac[6], int8_t rssi, uint8_t channel, uint8_t traits = 0, uint8_t badges = 0);
+void report(Kind k, const uint8_t mac[6], int8_t rssi, uint8_t channel, uint8_t traits = 0, uint8_t badges = 0, uint8_t maker = 0);
 struct Counts {
   uint16_t wifi, ble, drone;  // currently visible (seen in last 60 s)
   uint16_t trk, meta, flock;  // currently visible devices with that badge
@@ -57,7 +58,7 @@ int forgetOldest(int n);
 // dashboard lists. RAM only, default ALL. Display / beep only: scanning and
 // counters never stop.
 enum Cat : uint8_t { CAT_ALL = 0, CAT_WIFI, CAT_BLE, CAT_RID, CAT_FLOCK, CAT_TRK, CAT_META, CAT_COUNT };
-constexpr uint8_t kTagBits = sig::TRK | sig::META | sig::FLOCK;
+constexpr uint8_t kTagBits = sig::TRK | sig::META | sig::FLOCK | sig::WATCH;
 // TAGGED (dashboard): a Wi-Fi / BLE device with a TRK, META or FLOCK badge.
 inline bool isTagged(const Entry &e) { return e.kind != DRONE && (e.badges & kTagBits) != 0; }
 // WIFI is access points only (beacon / probe response). A probe request, usually
@@ -78,12 +79,14 @@ inline bool inCat(const Entry &e, Cat c) {
 // Attention line: a tracker, a Flock badge, or a Remote ID frame. SKIM is not
 // on that line (it is a dashboard queue and never beeps).
 inline bool isNotable(const Entry &e) {
-  return e.kind == DRONE || (e.badges & (sig::TRK | sig::FLOCK)) != 0;
+  return e.kind == DRONE || (e.badges & (sig::TRK | sig::FLOCK)) != 0 ||
+         ((e.badges & sig::WATCH) != 0 && (e.badges & sig::LOW_CONF) == 0);
 }
 // Proximity beep. A low-confidence FLOCK or TRK is followed only when this
 // contact is the pinned one. SKIM never beeps. An unpinned drone does not.
 inline bool beepFollows(const Entry &e, bool pinnedThis) {
   if (e.badges & sig::SKIM) return false;
+  if (e.maker == sig::MAKER_PLAUD) return false;
   if ((e.badges & sig::LOW_CONF) && !pinnedThis) return false;
   if (e.kind == DRONE && !pinnedThis) return false;
   return true;
@@ -99,6 +102,7 @@ inline uint8_t rotatingClass(Kind k, uint8_t badges) {
   if (badges & sig::TRK) return 2;
   if (badges & sig::FLOCK) return 3;
   if (badges & sig::META) return 4;
+  if (badges & sig::WATCH) return 6;
   return 0;
 }
 inline uint32_t rotatingGroupId(Kind k, bool ap, uint8_t badges) {
@@ -127,7 +131,22 @@ struct LogEvt {
   int8_t rssi;
   Kind kind;
   uint8_t badges;
+  uint8_t maker;
 };
 constexpr int kLogMax = 24;
 int logSnapshot(LogEvt *out, int max);
+// Priority banner queue feed (RAM only, drained by the UI refresh loop).
+struct BannerEvt {
+  uint32_t ms;
+  uint32_t id;
+  Kind kind;
+  uint8_t badges;
+  uint8_t maker;
+};
+constexpr int kBannerRing = 16;
+int pollBanners(BannerEvt *out, int max);
+// Allow a device that did not fit in the UI queue to be announced on a later sighting.
+void deferBanner(uint32_t id);
+// True if device id is currently in the visible table (seen within 60 s).
+bool isVisible(uint32_t id, uint32_t now);
 }

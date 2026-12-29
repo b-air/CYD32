@@ -47,15 +47,17 @@ void toContact(const radar::Style &s, const det::Entry &e, uint32_t now, radar::
 void tag2(uint32_t id, char out[3]) { snprintf(out, 3, "%02X", (unsigned)(id >> 24)); }
 void tag4(uint32_t id, char out[5]) { snprintf(out, 5, "%04X", (unsigned)(id >> 16)); }
 const char *kindName(det::Kind k) { return k == det::DRONE ? "DRONE" : k == det::BLE ? "BLE" : "WIFI"; }
-void badgeStr(uint8_t b, char *out, size_t n, bool withRandom) {
+void badgeStr(uint8_t b, char *out, size_t n, bool withRandom) { badgeStrMaker(b, sig::MAKER_NONE, out, n, withRandom); }
+void badgeStrMaker(uint8_t b, uint8_t maker, char *out, size_t n, bool withRandom) {
   if (!n) return;
   out[0] = 0;
-  const struct { uint8_t bit; const char *t; } tags[5] = {
-      {sig::TRK, "TRK"}, {sig::META, "META"}, {sig::FLOCK, "FLOCK"}, {sig::SKIM, "SKIM"}, {sig::RANDOM_ADDR, "RND"}};
+  const struct { uint8_t bit; const char *t; } tags[6] = {
+      {sig::TRK, "TRK"}, {sig::META, "META"}, {sig::FLOCK, "FLOCK"}, {sig::WATCH, "WATCH"}, {sig::SKIM, "SKIM"}, {sig::RANDOM_ADDR, "RND"}};
   for (const auto &t : tags) {
     if (!(b & t.bit) || (t.bit == sig::RANDOM_ADDR && !withRandom)) continue;
     if (out[0]) strncat(out, " ", n - strlen(out) - 1);
-    strncat(out, t.t, n - strlen(out) - 1);
+    const bool snap = t.bit == sig::META && maker == sig::MAKER_SNAP;
+    strncat(out, snap ? "SNAP" : t.t, n - strlen(out) - 1);
   }
   if (b & (sig::TRK | sig::FLOCK)) {
     strncat(out, (b & sig::LOW_CONF) ? " BASSE" : " HAUTE", n - strlen(out) - 1);
@@ -92,7 +94,8 @@ void attentionText(const det::Entry *e, char *out, size_t n) {
   char tag[5];
   tag4(e->id, tag);
   const char *conf = (e->badges & sig::LOW_CONF) ? "basse" : "haute";
-  const char *kind = (e->badges & sig::TRK) ? "TRK" : "FLOCK";
+  const char *mk = sig::makerName(e->maker);
+  const char *kind = (e->badges & sig::TRK) ? "TRK" : (e->badges & sig::FLOCK) ? "FLOCK" : (mk[0] ? mk : "WATCH");
   snprintf(out, n, "%s %s %s", kind, conf, tag);
 }
 void mmss(uint32_t ms, char out[8]) {

@@ -30,6 +30,8 @@ bool inView(const det::Entry &e, View v);  // V_LOG: false (log has its own sour
 int petForget();
 const char *kindName(det::Kind k);              // "WIFI" / "BLE" / "DRONE"
 void badgeStr(uint8_t badges, char *out, size_t n, bool withRandom = false);  // "TRK META FLOCK" or ""
+// Same, but a META badge whose maker is Snap is shown as "SNAP", never "META".
+void badgeStrMaker(uint8_t badges, uint8_t maker, char *out, size_t n, bool withRandom = false);
 void mmss(uint32_t ms, char out[8]);            // time since boot "mm:ss" (no RTC)
 // Next entry clockwise (by indicative bearing) after the one with id 'cur';
 // the first one when cur is not in the list. -1 for an empty list.

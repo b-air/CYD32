@@ -9,6 +9,7 @@
 #include "recent_window.h"
 #include "rssi_track.h"
 #include "signatures.h"
+#include "priority_banner.h"
 #include <Arduino.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,7 +31,7 @@ struct __attribute__((packed)) UEntry {
   uint32_t born;
   uint8_t flags;
 };
-constexpr uint8_t kFlagDrone = 1, kFlagLogged = 2;
+constexpr uint8_t kFlagDrone = 1, kFlagLogged = 2, kFlagBannered = 4;
 UEntry *uniq = nullptr;
 int nUniq = 0;
 uint8_t seenTraits = 0;
@@ -40,6 +41,8 @@ uint8_t seenTraits = 0;
 RecentWindow<192> *recent = nullptr;
 det::LogEvt logBuf[det::kLogMax];
 int logHead = 0, logN = 0;
+det::BannerEvt banBuf[det::kBannerRing];
+int banHead = 0, banTail = 0, banN = 0;
 det::Cat sonarMode = det::CAT_ALL;
 
 void compactLocked(uint32_t now) {
@@ -86,15 +89,25 @@ uint16_t droneCountLocked() {
 }
 void logLocked(const det::Entry &e, uint32_t now) {
   det::LogEvt &l = logBuf[logHead];
-  l.ms = now; l.id = e.id; l.rssi = e.rssi; l.kind = e.kind; l.badges = e.badges;
+  l.ms = now; l.id = e.id; l.rssi = e.rssi; l.kind = e.kind; l.badges = e.badges; l.maker = e.maker;
   logHead = (logHead + 1) % det::kLogMax;
   if (logN < det::kLogMax) logN++;
+}
+bool pushBannerLocked(const det::Entry &e, uint32_t now) {
+  // Keep the queued events. A device that does not fit stays unannounced and
+  // is retried when it is heard again.
+  if (banN == det::kBannerRing) return false;
+  det::BannerEvt &b = banBuf[banTail];
+  b.ms = now; b.id = e.id; b.kind = e.kind; b.badges = e.badges; b.maker = e.maker;
+  banTail = (banTail + 1) % det::kBannerRing;
+  banN++;
+  return true;
 }
 }  // namespace
 namespace det {
 int8_t smoothed(const Entry &e) { return rssi::fromQ4(e.rssiQ4); }
 void begin() {
-  used = 0; nUniq = 0; seenTraits = 0; logHead = logN = 0;
+  used = 0; nUniq = 0; seenTraits = 0; logHead = logN = 0; banHead = banTail = banN = 0;
   sonarMode = CAT_ALL;
   if (!uniq) uniq = (UEntry *)cyd32_big_alloc(sizeof(UEntry) * kUniqueMax);
   if (!table) table = (Entry *)cyd32_big_alloc(sizeof(Entry) * kMax);
@@ -104,7 +117,7 @@ void begin() {
   }
   if (recent) recent->clear();
 }
-void report(Kind k, const uint8_t mac[6], int8_t dbm, uint8_t ch, uint8_t traits, uint8_t badges) {
+void report(Kind k, const uint8_t mac[6], int8_t dbm, uint8_t ch, uint8_t traits, uint8_t badges, uint8_t maker) {
   // A rotating address does not become its own device. The group id and the
   // angle are fixed for (kind, access-point, badge class), so the creature
   // window and the blip stay put when the address changes. The address itself
@@ -130,7 +143,18 @@ void report(Kind k, const uint8_t mac[6], int8_t dbm, uint8_t ch, uint8_t traits
     e.id = id; e.kind = k;
   }
   e.bearing = brg;
+  const bool hadHigh = (e.badges & kTagBits) != 0 && (e.badges & sig::LOW_CONF) == 0;
+  const bool newHigh = (badges & kTagBits) != 0 && (badges & sig::LOW_CONF) == 0;
   e.badges |= badges;
+  if (hadHigh || newHigh) e.badges &= (uint8_t)~sig::LOW_CONF;
+  if (e.maker == sig::MAKER_PLAUD && newHigh && maker != sig::MAKER_PLAUD) {
+    // Separate reliable evidence replaces the unconfirmed PLAUD hint.
+    e.maker = maker;
+  } else if (maker == sig::MAKER_PLAUD && hadHigh) {
+    // A later PLAUD hint does not hide reliable evidence already received.
+  } else if (maker != sig::MAKER_NONE && (e.maker == sig::MAKER_NONE || newHigh)) {
+    e.maker = maker;
+  }
   e.traits |= traits;
   e.rssiQ4 = rssi::emaStep(e.rssiQ4, fresh, dbm);
   if (fresh) { e.trailN = 0; e.trailMs = now; }
@@ -144,11 +168,14 @@ void report(Kind k, const uint8_t mac[6], int8_t dbm, uint8_t ch, uint8_t traits
   e.rssi = dbm; e.channel = ch; e.lastSeen = now;
   const int u = rememberLocked(id, now, k == DRONE);
   recent->add(id, now);
-  const uint8_t tags = e.badges & (sig::TRK | sig::META | sig::FLOCK);
+  const uint8_t tags = e.badges & kTagBits;
   const bool skim = (e.badges & sig::SKIM) != 0;
   if (u >= 0 && (k == DRONE || tags || skim) && !(uniq[u].flags & kFlagLogged)) {
     uniq[u].flags |= kFlagLogged;
     logLocked(e, now);
+  }
+  if (u >= 0 && banner::isEligible(e) && !(uniq[u].flags & kFlagBannered)) {
+    if (pushBannerLocked(e, now)) uniq[u].flags |= kFlagBannered;
   }
   portEXIT_CRITICAL(&mux);
 }
@@ -237,5 +264,36 @@ int logSnapshot(LogEvt *out, int max) {
   for (int i = 0; i < logN && n < max; i++) out[n++] = logBuf[(logHead - 1 - i + kLogMax) % kLogMax];
   portEXIT_CRITICAL(&mux);
   return n;
+}
+int pollBanners(BannerEvt *out, int max) {
+  int n = 0;
+  if (!out || max <= 0) return 0;
+  portENTER_CRITICAL(&mux);
+  while (banN > 0 && n < max) {
+    out[n++] = banBuf[banHead];
+    banHead = (banHead + 1) % det::kBannerRing;
+    banN--;
+  }
+  portEXIT_CRITICAL(&mux);
+  return n;
+}
+void deferBanner(uint32_t id) {
+  portENTER_CRITICAL(&mux);
+  const int u = findUniqueLocked(id);
+  if (u >= 0) uniq[u].flags &= (uint8_t)~kFlagBannered;
+  portEXIT_CRITICAL(&mux);
+}
+bool isVisible(uint32_t id, uint32_t now) {
+  if (!table) return false;
+  bool vis = false;
+  portENTER_CRITICAL(&mux);
+  for (int i = 0; i < used; i++) {
+    if (table[i].id == id && (uint32_t)(now - table[i].lastSeen) <= kVisibleMs) {
+      vis = true;
+      break;
+    }
+  }
+  portEXIT_CRITICAL(&mux);
+  return vis;
 }
 }
