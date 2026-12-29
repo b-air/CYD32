@@ -272,15 +272,15 @@ void refresh_prio() {
   det::BannerEvt evs[det::kBannerRing];
   const int n = det::pollBanners(evs, det::kBannerRing);
   for (int i = 0; i < n; i++) {
-    prioQ.push(banner::Event{evs[i].id, evs[i].ms, evs[i].kind, evs[i].badges, evs[i].maker});
+    if (!prioQ.push(banner::Event{evs[i].id, evs[i].ms, evs[i].kind, evs[i].badges, evs[i].maker})) det::deferBanner(evs[i].id);
   }
   const bool sup = page == PG_PRESENCE || help_box != nullptr || esc_box != nullptr;
-  if (prioQ.tick(lv_tick_get(), sup, det::isVisible)) sync_prio_ui();
+  if (prioQ.tick(millis(), sup, det::isVisible)) sync_prio_ui();
 }
 
 void show_esc_hint() {
   if (prioQ.visible()) {
-    prioQ.dismiss(lv_tick_get(), true);
+    prioQ.dismiss(millis(), true);
     sync_prio_ui();
     return;
   }
@@ -783,7 +783,7 @@ int run_ui(const CzOpts &o) {
     std::string err = helper.empty() ? "helper missing" : "";
     if (helper.empty() || !live_start(helper, o.sysfs ? o.sysfs : "/sys", err)) live_set_status(err);
   }
-  prioQ.reset(lv_tick_get(), true);
+  prioQ.reset(millis(), true);
   style_scope();
   open_page(PG_SONAR);
   if (!o.self_test && !help_known()) show_help();

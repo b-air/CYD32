@@ -201,7 +201,14 @@ uint8_t ble(const uint8_t *mfg, size_t mfgLen, const uint16_t *uuids16, int nUui
   else if (flockLow) b |= FLOCK | LOW_CONF;
   if (watchHigh) b |= WATCH;
   else if (watchLow) b |= WATCH | LOW_CONF;
-  if (skim) b |= SKIM | LOW_CONF;
+  if (skim) {
+    // A serial-module hint does not downgrade reliable evidence in the same
+    // advertisement. SKIM still keeps the device silent (det::beepFollows).
+    const bool reliable = (b & (TRK | META | FLOCK | WATCH)) != 0 &&
+                          (b & LOW_CONF) == 0;
+    b |= SKIM;
+    if (!reliable) b |= LOW_CONF;
+  }
   if (makerOut) *makerOut = maker;
   return b;
 }

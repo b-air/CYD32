@@ -480,6 +480,90 @@ static void testPriorityBanner() {
   CHECK(q.visible() && q.view().style == banner::STYLE_DRONE);
 }
 
+static void testBannerOverflowAndSkim() {
+  banner::Queue q;
+  q.reset(0, false);
+  for (uint32_t i = 1; i <= 20; i++) {
+    const bool stored = q.push(banner::Event{i, 15000, det::BLE, sig::TRK, sig::MAKER_NONE});
+    CHECK(stored == (i <= 16));
+  }
+  CHECK(q.pendingCount() == 16);
+  // A duplicate is still updated when the queue is full.
+  CHECK(q.push(banner::Event{1, 15001, det::BLE, sig::TRK, sig::MAKER_NONE}));
+  CHECK(q.pendingCount() == 16);
+  CHECK(q.tick(15001, false));
+  CHECK(strcmp(q.view().title, "16 new signals nearby") == 0);
+
+  // Only the last event remains fresh: one single-device banner, not a summary.
+  q.reset(0, false);
+  for (uint32_t i = 1; i <= 20; i++)
+    q.push(banner::Event{i, i == 20 ? 70000u : 1000u, det::BLE, sig::TRK, sig::MAKER_NONE});
+  q.push(banner::Event{16, 70000, det::BLE, sig::TRK, sig::MAKER_NONE});
+  CHECK(q.tick(70000, false));
+  CHECK(strcmp(q.view().title, "Item tracker nearby") == 0);
+  CHECK(q.pendingCount() == 0);
+
+  const uint8_t trkMac[6] = {0x00, 0x11, 0x22, 0x33, 0x44, 0x55};
+  const uint8_t flockMac[6] = {0xB4, 0x1E, 0x52, 0x33, 0x44, 0x55};
+  const uint8_t metaMac[6] = {0x98, 0xA4, 0x0E, 0x33, 0x44, 0x55};
+  const uint8_t watchMac[6] = {0xE0, 0xA7, 0x00, 0x33, 0x44, 0x55};
+  struct Case { const uint8_t *mac; uint16_t uuid; uint8_t badge; };
+  const Case cases[] = {
+      {trkMac, 0xFD5A, sig::TRK},
+      {flockMac, 0, sig::FLOCK},
+      {watchMac, 0, sig::WATCH},
+      {metaMac, 0, sig::META},
+  };
+  for (const Case &c : cases) {
+    for (int hint = 0; hint < 2; hint++) {
+      const uint16_t uuids[2] = {c.uuid, 0x1101};
+      // hint 0: advertised serial-module name; hint 1: serial-port UUID.
+      uint16_t list[2];
+      int n = 0;
+      if (c.uuid) list[n++] = uuids[0];
+      if (hint == 1) list[n++] = uuids[1];
+      uint8_t maker = 0;
+      const uint8_t plain = sig::ble(nullptr, 0, &c.uuid, c.uuid ? 1 : 0, nullptr, c.mac);
+      CHECK((plain & c.badge) && !(plain & sig::LOW_CONF));
+      const uint8_t b = sig::ble(nullptr, 0, list, n, hint == 0 ? "HC-05" : nullptr, c.mac, false, &maker);
+      CHECK(b == (uint8_t)(plain | sig::SKIM));
+      CHECK(banner::isEligible(det::BLE, b, maker));
+      det::Entry e{};
+      e.kind = det::BLE;
+      e.badges = plain;
+      e.maker = maker;
+      CHECK(det::beepFollows(e, false));
+      e.badges = b;
+      // Unchanged sound rule: any device marked SKIM stays silent.
+      CHECK(!det::beepFollows(e, false) && !det::beepFollows(e, true));
+    }
+  }
+
+  const uint16_t spp = 0x1101, low = 0xFDAE;
+  const uint8_t alone[2] = {
+      sig::ble(nullptr, 0, nullptr, 0, "HC-05"),
+      sig::ble(nullptr, 0, &spp, 1, nullptr),
+  };
+  for (uint8_t b : alone) {
+    CHECK(b == (sig::SKIM | sig::LOW_CONF));
+    CHECK(!banner::isEligible(det::BLE, b, sig::MAKER_NONE));
+    det::Entry e{};
+    e.kind = det::BLE;
+    e.badges = b;
+    CHECK(!det::beepFollows(e, false) && !det::beepFollows(e, true));
+  }
+  CHECK(!banner::isEligible(det::BLE, sig::SKIM, sig::MAKER_NONE));
+
+  // Weak evidence stays weak, and PLAUD stays without a banner.
+  const uint8_t weak = sig::ble(nullptr, 0, &low, 1, "HC-05");
+  CHECK(weak == (sig::TRK | sig::SKIM | sig::LOW_CONF));
+  CHECK(!banner::isEligible(det::BLE, weak, sig::MAKER_NONE));
+  const uint8_t plaud[2] = {0xB2, 0x0F};
+  uint8_t maker = 0;
+  const uint8_t pb = sig::ble(plaud, sizeof plaud, nullptr, 0, "HC-05", nullptr, false, &maker);
+  CHECK(!banner::isEligible(det::BLE, pb, maker));
+}
+
 int main() {
   testBearing();
   testRssi();
@@ -490,6 +574,7 @@ int main() {
   testSignatures();
   testNewMakers();
   testPriorityBanner();
+  testBannerOverflowAndSkim();
   printf("%d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;
 }

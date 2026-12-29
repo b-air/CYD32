@@ -81,7 +81,11 @@ frame (Wi-Fi Beacon IE, Wi-Fi NAN Action, or BLE service data `0xFFFA`).
 - Uses a separate flag (`kFlagBannered`) from the log flag (`kFlagLogged`),
   so a device first heard as `LOW_CONF` and later confirmed at high
   confidence gets its banner once on upgrade.
-- `LOW_CONF`, `SKIM` and unconfirmed `PLAUD` never trigger a banner.
+- `LOW_CONF`, `SKIM`-only and unconfirmed `PLAUD` never trigger a banner.
+- The detection buffer and the UI queue hold 16 events each. A device that
+  does not fit stays unannounced and is retried on a later sighting. The
+  displayed count is the number of events actually queued.
+- All three UIs use `millis()`, the clock that dates detection events.
 - Suppressed during `BOOT`, `UPDATE_CONFIRM`, `OTA`, `PRESENCE`, and
   CardputerZero help / ESC overlays; pending items older than 60 s or no longer
   visible are dropped on exit.
@@ -92,7 +96,9 @@ frame (Wi-Fi Beacon IE, Wi-Fi NAN Action, or BLE service data `0xFFFA`).
 
 SKIM is a low-confidence hint that a BLE advertisement already received looks
 like a serial-port module. It does not beep, it does not start a Bluetooth
-inquiry, and it is not a sonar mode.
+inquiry, and it is not a sonar mode. If the same device also carries reliable
+`TRK`, `FLOCK`, `WATCH` or `META` evidence, that evidence still gets a
+priority banner, but the device remains silent.
 
 | Encoded | On-air string | Public source |
 |---|---|---|

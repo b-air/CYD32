@@ -7,6 +7,16 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "detections.h"
+// Detection events are dated with millis(). Declare only this function:
+// including Arduino.h here would define macros such as PI in the UIs.
+extern "C" {
+#if defined(ESP_PLATFORM)
+unsigned long millis(void);
+#else
+uint32_t millis(void);
+#endif
+}
+
 namespace banner {
 // Tunable timings (ms). Easy to adjust after hardware tests.
 constexpr uint32_t kDurationMs = 6000;     // 6 s auto-close
@@ -35,7 +45,8 @@ struct View {
 };
 
 // True when a detection is allowed to trigger a priority banner.
-// LOW_CONF, SKIM and unconfirmed PLAUD are never eligible.
+// LOW_CONF, SKIM-only and unconfirmed PLAUD are not eligible. Reliable
+// evidence still qualifies when the same device also carries SKIM.
 bool isEligible(det::Kind kind, uint8_t badges, uint8_t maker);
 inline bool isEligible(const det::Entry &e) { return isEligible(e.kind, e.badges, e.maker); }
 
@@ -49,7 +60,8 @@ class Queue {
  public:
   void reset(uint32_t bootMs = 0, bool czTarget = false);
   // Push a newly eligible event (deduplicated per id while pending).
-  void push(const Event &ev);
+  // False only when the queue is full and the event could not be stored.
+  bool push(const Event &ev);
   // Advance state machine. suppressed: true during BOOT, UPDATE_CONFIRM, OTA,
   // PRESENCE, or CardputerZero help/ESC overlays. isVisible(id, now) returns
   // true if the device is still visible (within kVisibleMs); nullptr treats

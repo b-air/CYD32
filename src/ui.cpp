@@ -118,14 +118,14 @@ void syncPrioUi() {
 }
 void onPrioClick(lv_event_t *e) {
   lv_event_stop_bubbling(e);
-  if (prioQ && prioQ->dismiss(lv_tick_get())) syncPrioUi();
+  if (prioQ && prioQ->dismiss(millis())) syncPrioUi();
 }
 void refreshPrio(uint32_t now) {
   if (!prioQ) return;
   det::BannerEvt evs[det::kBannerRing];
   const int n = det::pollBanners(evs, det::kBannerRing);
   for (int i = 0; i < n; i++) {
-    prioQ->push(banner::Event{evs[i].id, evs[i].ms, evs[i].kind, evs[i].badges, evs[i].maker});
+    if (!prioQ->push(banner::Event{evs[i].id, evs[i].ms, evs[i].kind, evs[i].badges, evs[i].maker})) det::deferBanner(evs[i].id);
   }
   const bool sup = cur == ui::BOOT || cur == ui::UPDATE_CONFIRM || cur == ui::OTA || cur == ui::PRESENCE;
   if (prioQ->tick(now, sup, det::isVisible)) syncPrioUi();
@@ -1238,7 +1238,7 @@ void begin() {
   if (!sonarRc) sonarRc = (radar::Contact *)malloc(sizeof(radar::Contact) * kSonarMax);
   if (!prioQ) { void *m = malloc(sizeof(banner::Queue)); if (m) prioQ = new (m) banner::Queue(); }
   buildChrome();
-  if (prioQ) prioQ->reset(lv_tick_get(), false);
+  if (prioQ) prioQ->reset(millis(), false);
   show(BOOT);
 }
 lv_obj_t *presBanner = nullptr, *presSub = nullptr, *presRing = nullptr;
@@ -1340,7 +1340,7 @@ void show(Screen s) {
 void refresh() {
   nowMs = lv_tick_get();
   refreshHeader();
-  refreshPrio(nowMs);
+  refreshPrio(millis());
   switch (cur) {
     case SONAR: refreshSonar(); break;
     case CREATURE: refreshCreature(); break;

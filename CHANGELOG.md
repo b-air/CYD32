@@ -30,7 +30,13 @@ Install steps: [docs/INSTALL.md](docs/INSTALL.md).
   announced at most once per device in the 24 h / 384-entry RAM table, grouped
   into a single summary when multiple signals arrive, suppressed during boot,
   OTA, PRESENCE and help/ESC overlays, and never shown for low-confidence,
-  SKIM or unconfirmed PLAUD signals.
+  SKIM-only or unconfirmed PLAUD signals.
+- Fixed the CardputerZero priority banner, which used the LVGL clock instead
+  of the clock that dates detection events and therefore did not appear on
+  fbdev. Full banner queues keep their events; a device that does not fit is
+  announced on a later sighting, still grouped and rate-limited. A reliable
+  signal keeps its banner when the same device also carries SKIM; SKIM still
+  silences the device.
 - Device lists and details show `SNAP` instead of `META` for a Snap device.
 - `cardputerzero/src/live.cpp` (necessary build fix outside the initial scope):
   qualify `NodeList` and the node RSSI helpers with `cz::`

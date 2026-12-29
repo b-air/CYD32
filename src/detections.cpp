@@ -93,12 +93,15 @@ void logLocked(const det::Entry &e, uint32_t now) {
   logHead = (logHead + 1) % det::kLogMax;
   if (logN < det::kLogMax) logN++;
 }
-void pushBannerLocked(const det::Entry &e, uint32_t now) {
+bool pushBannerLocked(const det::Entry &e, uint32_t now) {
+  // Keep the queued events. A device that does not fit stays unannounced and
+  // is retried when it is heard again.
+  if (banN == det::kBannerRing) return false;
   det::BannerEvt &b = banBuf[banTail];
   b.ms = now; b.id = e.id; b.kind = e.kind; b.badges = e.badges; b.maker = e.maker;
   banTail = (banTail + 1) % det::kBannerRing;
-  if (banN < det::kBannerRing) banN++;
-  else banHead = (banHead + 1) % det::kBannerRing;
+  banN++;
+  return true;
 }
 }  // namespace
 namespace det {
@@ -165,8 +168,7 @@ void report(Kind k, const uint8_t mac[6], int8_t dbm, uint8_t ch, uint8_t traits
     logLocked(e, now);
   }
   if (u >= 0 && banner::isEligible(e) && !(uniq[u].flags & kFlagBannered)) {
-    uniq[u].flags |= kFlagBannered;
-    pushBannerLocked(e, now);
+    if (pushBannerLocked(e, now)) uniq[u].flags |= kFlagBannered;
   }
   portEXIT_CRITICAL(&mux);
 }
@@ -267,6 +269,12 @@ int pollBanners(BannerEvt *out, int max) {
   }
   portEXIT_CRITICAL(&mux);
   return n;
+}
+void deferBanner(uint32_t id) {
+  portENTER_CRITICAL(&mux);
+  const int u = findUniqueLocked(id);
+  if (u >= 0) uniq[u].flags &= (uint8_t)~kFlagBannered;
+  portEXIT_CRITICAL(&mux);
 }
 bool isVisible(uint32_t id, uint32_t now) {
   if (!table) return false;

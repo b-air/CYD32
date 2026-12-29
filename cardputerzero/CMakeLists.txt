@@ -75,6 +75,13 @@ add_test(NAME helper-sys-refused COMMAND cyd32-radio-test --sys-refused $<TARGET
 add_test(NAME helper-restore-type COMMAND cyd32-radio-test --restore-type $<TARGET_FILE:cyd32-awus-helper>)
 add_test(NAME helper-hop-freq COMMAND cyd32-radio-test --hop-freq $<TARGET_FILE:cyd32-awus-helper>)
 
+add_executable(cyd32-banner-test src/test_banner.cpp)
+target_link_libraries(cyd32-banner-test PRIVATE cyd32-core)
+add_test(NAME banner COMMAND cyd32-banner-test)
+
+add_executable(cyd32-banner-wiring-test src/test_banner_wiring.cpp)
+add_test(NAME banner-wiring COMMAND cyd32-banner-wiring-test "${CYD32_REPO}")
+
 if(CYD32_BUILD_UI)
   if(CYD32_DISPLAY STREQUAL "fbdev")
     set(CYD32_LV_SDL 0)
@@ -156,4 +163,17 @@ if(CYD32_BUILD_UI)
     ${CYD32_REPO}/src/creatures/cyd32_krabbi.c
     ${CYD32_REPO}/src/creatures/cyd32_poulpi.c
     PROPERTIES COMPILE_OPTIONS "-O0")
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    get_target_property(CYD32_UI_SOURCES cyd32-ui SOURCES)
+    list(REMOVE_ITEM CYD32_UI_SOURCES src/app.cpp src/main_sdl.cpp src/main_fb.cpp)
+    add_executable(cyd32-banner-ui-test src/test_banner_ui.cpp ${CYD32_UI_SOURCES})
+    target_include_directories(cyd32-banner-ui-test PRIVATE "${CYD32_REPO}/include" "${CMAKE_CURRENT_SOURCE_DIR}/host-shim")
+    target_link_libraries(cyd32-banner-ui-test PRIVATE lvgl cyd32-radio m)
+    if(CYD32_LV_SDL)
+      target_link_libraries(cyd32-banner-ui-test PRIVATE ${CYD32_SDL_LIB})
+    endif()
+    if(NOT CMAKE_CROSSCOMPILING)
+      add_test(NAME banner-ui COMMAND cyd32-banner-ui-test)
+    endif()
+  endif()
 endif()

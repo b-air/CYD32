@@ -145,6 +145,8 @@ struct BannerEvt {
 };
 constexpr int kBannerRing = 16;
 int pollBanners(BannerEvt *out, int max);
+// Allow a device that did not fit in the UI queue to be announced on a later sighting.
+void deferBanner(uint32_t id);
 // True if device id is currently in the visible table (seen within 60 s).
 bool isVisible(uint32_t id, uint32_t now);
 }

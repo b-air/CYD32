@@ -521,7 +521,7 @@ void btnTick(lv_timer_t *) {
     else goHome();
     return;
   }
-  if (hw::btnAClicked()) { if (prioQ && prioQ->dismiss(lv_tick_get())) { lv_obj_add_flag(prioBox, LV_OBJ_FLAG_HIDDEN); lv_label_set_text(keyAL, cur == ui::CREATURE ? "PET/FEED" : "NEXT"); } else goNext(); }
+  if (hw::btnAClicked()) { if (prioQ && prioQ->dismiss(millis())) { lv_obj_add_flag(prioBox, LV_OBJ_FLAG_HIDDEN); lv_label_set_text(keyAL, cur == ui::CREATURE ? "PET/FEED" : "NEXT"); } else goNext(); }
   if (hw::btnBClicked()) doSelect();
 }
 
@@ -2015,10 +2015,10 @@ void begin() {
   if (!wardRc) wardRc = (radar::Contact *)cyd32_big_alloc(sizeof(radar::Contact) * radar::kMaxContacts);
   if (!prioQ) { void *m = cyd32_big_alloc(sizeof(banner::Queue)); if (m) prioQ = new (m) banner::Queue(); }
   buildChrome();
-  if (prioQ) prioQ->reset(lv_tick_get(), false);
+  if (prioQ) prioQ->reset(millis(), false);
   lv_obj_add_event_cb(prioBox, [](lv_event_t *e) {
     lv_event_stop_bubbling(e);
-    if (prioQ && prioQ->dismiss(lv_tick_get())) {
+    if (prioQ && prioQ->dismiss(millis())) {
       lv_obj_add_flag(prioBox, LV_OBJ_FLAG_HIDDEN);
       lv_label_set_text(keyAL, cur == ui::CREATURE ? "PET/FEED" : "NEXT");
     }
@@ -2063,10 +2063,10 @@ void refresh() {
     det::BannerEvt evs[det::kBannerRing];
     const int n = det::pollBanners(evs, det::kBannerRing);
     for (int i = 0; i < n; i++) {
-      prioQ->push(banner::Event{evs[i].id, evs[i].ms, evs[i].kind, evs[i].badges, evs[i].maker});
+      if (!prioQ->push(banner::Event{evs[i].id, evs[i].ms, evs[i].kind, evs[i].badges, evs[i].maker})) det::deferBanner(evs[i].id);
     }
     const bool sup = cur == ui::BOOT || cur == ui::UPDATE_CONFIRM || cur == ui::OTA || cur == ui::PRESENCE;
-    if (prioQ->tick(nowMs, sup, det::isVisible) && prioBox) {
+    if (prioQ->tick(millis(), sup, det::isVisible) && prioBox) {
       const banner::View &v = prioQ->view();
       if (!v.visible) {
         lv_obj_add_flag(prioBox, LV_OBJ_FLAG_HIDDEN);

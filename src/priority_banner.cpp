@@ -6,7 +6,8 @@
 namespace banner {
 bool isEligible(det::Kind kind, uint8_t badges, uint8_t maker) {
   if (kind == det::DRONE) return true;
-  if (badges & sig::SKIM) return false;
+  // SKIM does not hide reliable evidence from the same device. A SKIM-only
+  // device still fails the checks below.
   if (badges & sig::LOW_CONF) return false;
   if (maker == sig::MAKER_PLAUD) return false;
   return (badges & (sig::TRK | sig::META | sig::FLOCK | sig::WATCH)) != 0;
@@ -56,38 +57,32 @@ void Queue::reset(uint32_t bootMs, bool czTarget) {
   czTarget_ = czTarget;
 }
 
-void Queue::push(const Event &ev) {
-  if (!isEligible(ev.kind, ev.badges, ev.maker)) return;
+bool Queue::push(const Event &ev) {
+  if (!isEligible(ev.kind, ev.badges, ev.maker)) return true;
   for (int i = 0; i < pendingN_; i++) {
     if (pending_[i].id == ev.id) {
       pending_[i] = ev;
-      return;
+      return true;
     }
   }
-  if (pendingN_ < kQueueMax) pending_[pendingN_++] = ev;
-  if (pendingTotal_ < 999) pendingTotal_++;
+  if (pendingN_ >= kQueueMax) return false;
+  pending_[pendingN_++] = ev;
+  pendingTotal_ = (uint16_t)pendingN_;
+  return true;
 }
 
 void Queue::pruneStale(uint32_t now, bool (*isVisible)(uint32_t id, uint32_t now)) {
   int w = 0;
-  int dropped = 0;
   for (int i = 0; i < pendingN_; i++) {
     const bool fresh = (uint32_t)(now - pending_[i].ms) <= kVisibleMs;
     const bool vis = isVisible ? isVisible(pending_[i].id, now) : fresh;
     if (vis && fresh) {
       if (w != i) pending_[w] = pending_[i];
       w++;
-    } else {
-      dropped++;
     }
   }
   pendingN_ = w;
-  if (pendingN_ == 0) {
-    pendingTotal_ = 0;
-  } else if (dropped > 0) {
-    pendingTotal_ = pendingTotal_ > (uint16_t)dropped ? (uint16_t)(pendingTotal_ - dropped) : (uint16_t)pendingN_;
-    if (pendingTotal_ < (uint16_t)pendingN_) pendingTotal_ = (uint16_t)pendingN_;
-  }
+  pendingTotal_ = (uint16_t)pendingN_;
 }
 
 void Queue::showNext(uint32_t now) {
