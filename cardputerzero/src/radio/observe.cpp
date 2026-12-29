@@ -208,9 +208,11 @@ void ble_confidence(const uint8_t *mfg, size_t mfg_len, const uint16_t *uuids, i
   trk = 0;
   flock = 0;
   bool trk_high = false, trk_low = false;
-  if (mfg && mfg_len >= 3) {
+  if (mfg && mfg_len >= 2) {
     const uint16_t company = (uint16_t)(mfg[0] | (mfg[1] << 8));
-    if (company == 0x004C && mfg[2] == 0x12) trk_high = true;
+    const uint8_t fm = sig::findMy(mfg, mfg_len);
+    if (fm == sig::TRK) trk_high = true;
+    else if (fm & sig::TRK) trk_low = true;
     if (company == 0x09C8) flock = 2;
   }
   const uint16_t high_uu[] = {0xFD5A, 0xFEED, 0xFEEC, 0xFD84, 0xFCB2};

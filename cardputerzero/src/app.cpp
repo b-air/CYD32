@@ -18,6 +18,7 @@
 #include "prox_beep.h"
 #include "rssi_track.h"
 #include "signatures.h"
+#include "priority_banner.h"
 #include "ui_common.h"
 #include "ui_feed.h"
 #include "ui_radar.h"
@@ -49,6 +50,8 @@ int focus = 0, sonar_i = -1, wifi_src = 0, bt_src = 0;
 MenuLv menu_lv = MN_ROOT;
 bool beep_on = false, have_pin = false, sim = true, quit = false;
 lv_obj_t *help_box = nullptr, *esc_box = nullptr;
+lv_obj_t *prio_box = nullptr, *prio_title = nullptr, *prio_esc = nullptr, *prio_advice = nullptr;
+banner::Queue prioQ;
 uint32_t pin = 0, beep_at = 0, flash_until = 0;
 det::Cat mode = det::CAT_ALL;
 cz::FilterGesture gesture{};
@@ -108,7 +111,7 @@ void contact_text(char *head, size_t nh, char *body, size_t nb) {
   if (!have_shown) return;
   char id[9], badges[40], band[48];
   privacy::idToStr(shown.id, id);
-  uic::badgeStr(shown.badges, badges, sizeof badges, true);
+  uic::badgeStrMaker(shown.badges, shown.maker, badges, sizeof badges, true);
   const char *nm = cz::lookup_ssid(shown.id);
   if (!nm) nm = "";
   const uint16_t mhz = cz::lookup_mhz(shown.id);
@@ -231,7 +234,56 @@ void dismiss_help() {
   if (help_box) { lv_obj_delete(help_box); help_box = nullptr; }
   help_mark();
 }
+void sync_prio_ui() {
+  if (!prio_box) return;
+  const banner::View &v = prioQ.view();
+  if (!v.visible) {
+    lv_obj_add_flag(prio_box, LV_OBJ_FLAG_HIDDEN);
+    return;
+  }
+  lv_obj_set_style_border_color(prio_box, C(v.style == banner::STYLE_DRONE ? CYD32_COL_DRONE : CYD32_SONAR_G4), 0);
+  lv_label_set_text(prio_title, v.title);
+  lv_label_set_text(prio_advice, v.advice);
+  lv_obj_remove_flag(prio_box, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_foreground(prio_box);
+}
+
+void build_prio_box(lv_obj_t *s) {
+  prio_box = lv_obj_create(s);
+  lv_obj_remove_style_all(prio_box);
+  lv_obj_set_pos(prio_box, 4, 16);
+  lv_obj_set_size(prio_box, 312, 34);
+  lv_obj_set_style_bg_color(prio_box, C(CYD32_SONAR_G1), 0);
+  lv_obj_set_style_bg_opa(prio_box, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_color(prio_box, C(CYD32_SONAR_G4), 0);
+  lv_obj_set_style_border_width(prio_box, 1, 0);
+  lv_obj_remove_flag(prio_box, LV_OBJ_FLAG_SCROLLABLE);
+  prio_title = lab(prio_box, "", 6, 3, &lv_font_montserrat_12, CYD32_COL_WHITE);
+  lv_obj_set_width(prio_title, 268);
+  lv_label_set_long_mode(prio_title, LV_LABEL_LONG_CLIP);
+  prio_esc = lab(prio_box, "ESC", 280, 5, &lv_font_unscii_8, CYD32_SONAR_G4);
+  prio_advice = lab(prio_box, "", 6, 21, &lv_font_unscii_8, CYD32_SONAR_G4);
+  lv_obj_set_width(prio_advice, 300);
+  lv_label_set_long_mode(prio_advice, LV_LABEL_LONG_CLIP);
+  lv_obj_add_flag(prio_box, LV_OBJ_FLAG_HIDDEN);
+}
+
+void refresh_prio() {
+  det::BannerEvt evs[det::kBannerRing];
+  const int n = det::pollBanners(evs, det::kBannerRing);
+  for (int i = 0; i < n; i++) {
+    prioQ.push(banner::Event{evs[i].id, evs[i].ms, evs[i].kind, evs[i].badges, evs[i].maker});
+  }
+  const bool sup = page == PG_PRESENCE || help_box != nullptr || esc_box != nullptr;
+  if (prioQ.tick(lv_tick_get(), sup, det::isVisible)) sync_prio_ui();
+}
+
 void show_esc_hint() {
+  if (prioQ.visible()) {
+    prioQ.dismiss(lv_tick_get(), true);
+    sync_prio_ui();
+    return;
+  }
   if (!scr || esc_box) return;
   esc_box = lv_obj_create(scr);
   lv_obj_set_pos(esc_box, 36, 68);
@@ -444,7 +496,7 @@ void fill_body(lv_obj_t *s) {
       for (int i = 0; i < n && row < 6; i++, row++) {
         char id[5], badges[24], line[64];
         uic::tag4(ents[i].id, id);
-        uic::badgeStr(ents[i].badges, badges, sizeof badges, true);
+        uic::badgeStrMaker(ents[i].badges, ents[i].maker, badges, sizeof badges, true);
         snprintf(line, sizeof line, "%s %s %d", focus == row ? ">" : " ", id, det::smoothed(ents[i]));
         if (badges[0]) { strncat(line, " ", sizeof line - strlen(line) - 1); strncat(line, badges, sizeof line - strlen(line) - 1); }
         lab(s, line, 4, 36 + row * 14, &lv_font_unscii_8, ents[i].kind == det::DRONE ? CYD32_COL_AMBER : CYD32_COL_WHITE);
@@ -490,7 +542,7 @@ void fill_body(lv_obj_t *s) {
   if (page == PG_DETAIL && have_shown) {
     char id[9], badges[40], b[160];
     privacy::idToStr(shown.id, id);
-    uic::badgeStr(shown.badges, badges, sizeof badges, true);
+    uic::badgeStrMaker(shown.badges, shown.maker, badges, sizeof badges, true);
     const uint16_t mhz = cz::lookup_mhz(shown.id);
     char conf[32];
     conf[0] = 0;
@@ -551,6 +603,10 @@ void open_page(Page p) {
   const bool keep_help = help_box != nullptr;
   help_box = nullptr;
   esc_box = nullptr;
+  prio_box = nullptr;
+  prio_title = nullptr;
+  prio_esc = nullptr;
+  prio_advice = nullptr;
   if (page == PG_CREA) crea_close();
   feed::stop();
   if (p != page) focus = 0;
@@ -568,6 +624,8 @@ void open_page(Page p) {
   radar = nullptr;
   fill_body(scr);
   add_tabs(scr);
+  build_prio_box(scr);
+  sync_prio_ui();
   header_text();
   lv_screen_load(scr);
   if (old) lv_obj_delete(old);
@@ -725,6 +783,7 @@ int run_ui(const CzOpts &o) {
     std::string err = helper.empty() ? "helper missing" : "";
     if (helper.empty() || !live_start(helper, o.sysfs ? o.sysfs : "/sys", err)) live_set_status(err);
   }
+  prioQ.reset(lv_tick_get(), true);
   style_scope();
   open_page(PG_SONAR);
   if (!o.self_test && !help_known()) show_help();
@@ -735,6 +794,7 @@ int run_ui(const CzOpts &o) {
   const int limit = o.frames > 0 ? o.frames : (o.self_test ? 40 : 0);
   while (!quit && (limit == 0 || frame_n < limit)) {
     counts_refresh();
+    refresh_prio();
     beep_poll();
     header_text();
     if (page == PG_SONAR) { paint_sonar(); refresh_side(); refresh_attn(); }

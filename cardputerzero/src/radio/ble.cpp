@@ -35,7 +35,7 @@ bool spp128(const uint8_t *p) {
   return memcmp(p, k, 16) == 0;
 }
 
-void parse_ad(const uint8_t *ad, size_t n, AdvReport &r) {
+void parse_ad(const uint8_t *ad, size_t n, bool addr_random, AdvReport &r) {
   uint16_t uu[8];
   int nu = 0;
   const uint8_t *mfg = nullptr;
@@ -71,7 +71,7 @@ void parse_ad(const uint8_t *ad, size_t n, AdvReport &r) {
   if (name[0]) snprintf(r.name, sizeof r.name, "%s", name);
   for (int u = 0; u < nu; u++)
     if (skim_uuid16(uu[u])) r.spp = true;
-  if (!r.remote_id) r.badges = sig::ble(mfg, mfg_len, uu, nu, name[0] ? name : nullptr);
+  if (!r.remote_id) r.badges = sig::ble(mfg, mfg_len, uu, nu, name[0] ? name : nullptr, r.mac, addr_random, &r.maker);
   if (r.badges & sig::TRK) r.traits |= det::traitBit(det::TRK);
   ble_confidence(mfg, mfg_len, uu, nu, name[0] ? name : nullptr, r.trk_lv, r.flock_lv);
 }
@@ -111,7 +111,7 @@ bool parse_le_adv_report(const uint8_t *evt, size_t n, std::vector<AdvReport> &o
     if (i + 9u + dlen + 1u > end) return false;
     const uint8_t *data = evt + i + 9;
     a.rssi = (int8_t)evt[i + 9 + dlen];
-    parse_ad(data, dlen, a);
+    parse_ad(data, dlen, addr_type != 0x00, a);
     if (addr_type == 0x01 && (a.mac[0] >> 6) != 3) a.badges |= sig::RANDOM_ADDR;
     out.push_back(a);
     i += 10u + dlen;
@@ -130,6 +130,7 @@ void ingest_adv(const AdvReport &a) {
     else if (a.badges & sig::TRK) snprintf(key, sizeof key, "ble:trk");
     else if (a.badges & sig::FLOCK) snprintf(key, sizeof key, "ble:flock");
     else if (a.badges & sig::META) snprintf(key, sizeof key, "ble:meta");
+    else if (a.badges & sig::WATCH) snprintf(key, sizeof key, "ble:watch");
     else snprintf(key, sizeof key, "ble:anon");
     canon_mac(key, a.mac, mac);
   }
@@ -144,6 +145,6 @@ void ingest_adv(const AdvReport &a) {
     else if (a.spp) why = "SPP";
     if (why) note_skim(id, a.rssi, why);
   }
-  det::report(a.remote_id ? det::DRONE : det::BLE, mac, a.rssi, 0, a.traits, a.badges);
+  det::report(a.remote_id ? det::DRONE : det::BLE, mac, a.rssi, 0, a.traits, a.badges, a.maker);
 }
 }  // namespace cz

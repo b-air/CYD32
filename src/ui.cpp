@@ -21,6 +21,8 @@
 #include "ui_common.h"
 #include "rssi_track.h"
 #include "signatures.h"
+#include "priority_banner.h"
+#include <new>
 #include "beep.h"
 #include "presence.h"
 #include "ui_feed.h"
@@ -30,6 +32,8 @@ lv_color_t C(uint16_t v) { return lv_color_make(((v >> 11) & 0x1f) << 3, ((v >> 
 constexpr int kTop = CYD32_HEADER_H, kTabY = CYD32_TAB_Y, kContentH = CYD32_CONTENT_H;
 
 lv_obj_t *scr, *header, *headerLbl, *banner, *content, *tabbar;
+lv_obj_t *prioBox = nullptr, *prioTitle = nullptr, *prioAdvice = nullptr;
+banner::Queue *prioQ = nullptr;
 ui::Screen cur = ui::BOOT;
 bool updateReq = false, cancelReq = false;
 // per-screen widgets
@@ -97,6 +101,35 @@ lv_obj_t *button(lv_obj_t *p, const char *t, int x, int y, int w, int h, lv_even
   return b;
 }
 void onShow(lv_event_t *e) { ui::show((ui::Screen)(intptr_t)lv_event_get_user_data(e)); }
+
+void syncPrioUi() {
+  if (!prioBox || !prioQ) return;
+  const banner::View &v = prioQ->view();
+  if (!v.visible) {
+    lv_obj_add_flag(prioBox, LV_OBJ_FLAG_HIDDEN);
+    return;
+  }
+  lv_obj_set_style_border_color(prioBox, C(v.style == banner::STYLE_DRONE ? CYD32_COL_DRONE : CYD32_SONAR_G4), 0);
+  lv_label_set_text(prioTitle, v.title);
+  lv_label_set_text(prioAdvice, v.advice);
+  lv_obj_remove_flag(prioBox, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_foreground(prioBox);
+  if (banner && !lv_obj_has_flag(banner, LV_OBJ_FLAG_HIDDEN)) lv_obj_move_foreground(banner);
+}
+void onPrioClick(lv_event_t *e) {
+  lv_event_stop_bubbling(e);
+  if (prioQ && prioQ->dismiss(lv_tick_get())) syncPrioUi();
+}
+void refreshPrio(uint32_t now) {
+  if (!prioQ) return;
+  det::BannerEvt evs[det::kBannerRing];
+  const int n = det::pollBanners(evs, det::kBannerRing);
+  for (int i = 0; i < n; i++) {
+    prioQ->push(banner::Event{evs[i].id, evs[i].ms, evs[i].kind, evs[i].badges, evs[i].maker});
+  }
+  const bool sup = cur == ui::BOOT || cur == ui::UPDATE_CONFIRM || cur == ui::OTA || cur == ui::PRESENCE;
+  if (prioQ->tick(now, sup, det::isVisible)) syncPrioUi();
+}
 // 5 px top-left chamfer on the phosphor tab buttons (cut in the bar colour,
 // idle buttons get a G2 diagonal to close the outline).
 void onTabChamfer(lv_event_t *e) {
@@ -163,6 +196,22 @@ void buildChrome() {
     tabBtn[i] = button(tabbar, tabs[i], i * CYD32_TAB_BTN_W, 0, CYD32_TAB_BTN_W, CYD32_TAB_H, onShow, (void *)(intptr_t)ts[i]);
     lv_obj_add_event_cb(tabBtn[i], onTabChamfer, LV_EVENT_DRAW_POST, nullptr);
   }
+  // Priority banner: created once outside content, hidden by default, no alpha/shadow/anim.
+  prioBox = box(scr, 4, 20, 312, 44, CYD32_SONAR_G1);
+  lv_obj_set_style_border_width(prioBox, 1, 0);
+  lv_obj_set_style_border_color(prioBox, C(CYD32_SONAR_G4), 0);
+  lv_obj_add_flag(prioBox, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_remove_flag(prioBox, LV_OBJ_FLAG_EVENT_BUBBLE);
+  lv_obj_add_event_cb(prioBox, onPrioClick, LV_EVENT_CLICKED, nullptr);
+  prioTitle = label(prioBox, "", &lv_font_montserrat_14, CYD32_COL_WHITE);
+  lv_obj_set_pos(prioTitle, 6, 5);
+  lv_obj_set_width(prioTitle, 300);
+  lv_label_set_long_mode(prioTitle, LV_LABEL_LONG_CLIP);
+  prioAdvice = label(prioBox, "", &lv_font_unscii_8, CYD32_SONAR_G4);
+  lv_obj_set_pos(prioAdvice, 6, 28);
+  lv_obj_set_width(prioAdvice, 300);
+  lv_label_set_long_mode(prioAdvice, LV_LABEL_LONG_CLIP);
+  lv_obj_add_flag(prioBox, LV_OBJ_FLAG_HIDDEN);
 }
 
 // Theme for the header and the tab buttons: v9 phosphor on the sonar screen,
@@ -902,7 +951,7 @@ void refreshDetails() {
   lv_label_set_text(detHit, t);
   lv_obj_set_style_text_color(detHit, C(drone ? CYD32_COL_DRONE : CYD32_SONAR_G4), 0);
   privacy::idToStr(selEnt.id, id);
-  uic::badgeStr(selEnt.badges, tags, sizeof tags, true);
+  uic::badgeStrMaker(selEnt.badges, selEnt.maker, tags, sizeof tags, true);
   if (selEnt.kind == det::WIFI) snprintf(ch, sizeof ch, "CH %u", selEnt.channel);
   if (drone) {
     snprintf(t, sizeof t,
@@ -962,7 +1011,7 @@ int pickStrongest(det::Entry *out, int max, F want) {
 }
 void rowText(const det::Entry &x, char *t, size_t cap) {
   char tags[32], id[9], ch[8] = "";
-  uic::badgeStr(x.badges, tags, sizeof tags, true);
+  uic::badgeStrMaker(x.badges, x.maker, tags, sizeof tags, true);
   privacy::idToStr(x.id, id);
   id[6] = 0;
   if (dashView == uic::V_SKIM) {
@@ -1019,7 +1068,7 @@ void refreshCounters() {
         uic::mmss(listLog[i].ms, tm);
         privacy::idToStr(listLog[i].id, id);
         id[6] = 0;
-        uic::badgeStr(listLog[i].badges, tags, sizeof tags);
+        uic::badgeStrMaker(listLog[i].badges, listLog[i].maker, tags, sizeof tags);
         snprintf(l, sizeof l, "%s %s %-5s %4d dBm %s", tm, id, listLog[i].kind == det::DRONE ? "RID" : uic::kindName((det::Kind)listLog[i].kind),
                  listLog[i].rssi, tags);
       }
@@ -1187,7 +1236,9 @@ void begin() {
   if (!gSnap) gSnap = (det::Entry *)malloc(sizeof(det::Entry) * det::kMax);
   if (!sonarEnt) sonarEnt = (det::Entry *)malloc(sizeof(det::Entry) * kSonarMax);
   if (!sonarRc) sonarRc = (radar::Contact *)malloc(sizeof(radar::Contact) * kSonarMax);
+  if (!prioQ) { void *m = malloc(sizeof(banner::Queue)); if (m) prioQ = new (m) banner::Queue(); }
   buildChrome();
+  if (prioQ) prioQ->reset(lv_tick_get(), false);
   show(BOOT);
 }
 lv_obj_t *presBanner = nullptr, *presSub = nullptr, *presRing = nullptr;
@@ -1289,6 +1340,7 @@ void show(Screen s) {
 void refresh() {
   nowMs = lv_tick_get();
   refreshHeader();
+  refreshPrio(nowMs);
   switch (cur) {
     case SONAR: refreshSonar(); break;
     case CREATURE: refreshCreature(); break;

@@ -26,6 +26,8 @@
 #include "creature_rules.h"
 #include "rssi_track.h"
 #include "signatures.h"
+#include "priority_banner.h"
+#include <new>
 #include "ui_common.h"
 #include "ui_radar.h"
 #include "ui_feed.h"
@@ -69,6 +71,8 @@ lv_timer_t *btnTimer = nullptr, *sonarTimer = nullptr;
 // Y3-d screens, hidden on the phosphor screens (boot, sonar, wardriving) that
 // draw their own scope. One object instead of 5 rings + 36 line objects.
 lv_obj_t *frame, *keyA, *keyAL, *keyB, *keyBL;
+lv_obj_t *prioBox = nullptr, *prioTitle = nullptr, *prioAdvice = nullptr;
+banner::Queue *prioQ = nullptr;
 bool phosphor = false;
 // Phosphor screens
 lv_obj_t *radarObj, *bootLogo, *bootTitle, *scanLine, *bootLoad;
@@ -424,8 +428,26 @@ void buildChrome() {
   lv_obj_add_flag(tabbar, LV_OBJ_FLAG_ADV_HITTEST);
   lv_obj_remove_flag(tabbar, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_event_cb(tabbar, onBand, LV_EVENT_ALL, nullptr);
+
+  // Priority banner: created once outside content, hidden by default.
+  // No radius/clip_corner/alpha/shadow so LVGL never allocates an offscreen layer.
+  prioBox = box(scr, 83, 124, 300, 72, CYD32_SONAR_G1);
+  lv_obj_set_style_border_width(prioBox, 1, 0);
+  lv_obj_set_style_border_color(prioBox, C(CYD32_SONAR_G4), 0);
+  lv_obj_add_flag(prioBox, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_remove_flag(prioBox, LV_OBJ_FLAG_EVENT_BUBBLE);
+  prioTitle = label(prioBox, "", &lv_font_montserrat_18, COL_WHITE);
+  lv_obj_set_pos(prioTitle, 10, 12);
+  lv_obj_set_width(prioTitle, 280);
+  lv_label_set_long_mode(prioTitle, LV_LABEL_LONG_CLIP);
+  prioAdvice = label(prioBox, "", &lv_font_montserrat_16, CYD32_SONAR_G4);
+  lv_obj_set_pos(prioAdvice, 10, 42);
+  lv_obj_set_width(prioAdvice, 280);
+  lv_label_set_long_mode(prioAdvice, LV_LABEL_LONG_CLIP);
+  lv_obj_add_flag(prioBox, LV_OBJ_FLAG_HIDDEN);
 }
 
+void raiseOtaBanner() { if (banner && !lv_obj_has_flag(banner, LV_OBJ_FLAG_HIDDEN)) lv_obj_move_foreground(banner); }
 void setTabs(bool on) {
   if (on) lv_obj_remove_flag(tabbar, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_add_flag(tabbar, LV_OBJ_FLAG_HIDDEN);
@@ -451,7 +473,7 @@ void styleChrome() {
   if (keys) lv_obj_remove_flag(keyTicks, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_add_flag(keyTicks, LV_OBJ_FLAG_HIDDEN);
   placeKeyTags(phosphor);
-  lv_label_set_text(keyAL, cur == ui::CREATURE ? "PET/FEED" : "NEXT");
+  lv_label_set_text(keyAL, (prioQ && prioQ->visible()) ? "CLOSE" : (cur == ui::CREATURE ? "PET/FEED" : "NEXT"));
   lv_label_set_text(keyBL, cur == ui::CREATURE ? "OK" : "SELECT");
   lv_obj_set_style_text_color(keyA, C(CYD32_SONAR_G4), 0);
   lv_obj_set_style_text_color(keyAL, C(CYD32_SONAR_G3), 0);
@@ -499,7 +521,7 @@ void btnTick(lv_timer_t *) {
     else goHome();
     return;
   }
-  if (hw::btnAClicked()) goNext();
+  if (hw::btnAClicked()) { if (prioQ && prioQ->dismiss(lv_tick_get())) { lv_obj_add_flag(prioBox, LV_OBJ_FLAG_HIDDEN); lv_label_set_text(keyAL, cur == ui::CREATURE ? "PET/FEED" : "NEXT"); } else goNext(); }
   if (hw::btnBClicked()) doSelect();
 }
 
@@ -857,7 +879,7 @@ void refreshDetails() {
   lv_obj_set_style_text_color(detHit, C(drone ? COL_DRONE : COL_YEL), 0);
   char id[9], tags[32], buf[256];
   privacy::idToStr(selEnt.id, id);
-  uic::badgeStr(selEnt.badges, tags, sizeof tags, true);
+  uic::badgeStrMaker(selEnt.badges, selEnt.maker, tags, sizeof tags, true);
   char ch[12] = "";
   if (selEnt.kind == det::WIFI) snprintf(ch, sizeof ch, "  CH %u", selEnt.channel);
   if (drone) {
@@ -1639,7 +1661,7 @@ void fillRows(uic::View v) {
       char tm[8], tag[5], tags[24], t[48];
       uic::mmss(rowLog[i].ms, tm);
       uic::tag4(rowLog[i].id, tag);
-      uic::badgeStr(rowLog[i].badges, tags, sizeof tags);
+      uic::badgeStrMaker(rowLog[i].badges, rowLog[i].maker, tags, sizeof tags);
       snprintf(t, sizeof t, "%s  %s  %s  %d", tm, rowLog[i].kind == det::DRONE ? "RID" : tags, tag, rowLog[i].rssi);
       lv_label_set_text(rowLbl[i], t);
       lv_obj_set_style_text_color(rowLbl[i], C(rowLog[i].kind == det::DRONE ? COL_DRONE : COL_TEXT), 0);
@@ -1666,7 +1688,7 @@ void fillRows(uic::View v) {
     const det::Entry &x = rowEnt[i];
     char tag[5], tags[24], t[48];
     uic::tag4(x.id, tag);
-    uic::badgeStr(x.badges, tags, sizeof tags);
+    uic::badgeStrMaker(x.badges, x.maker, tags, sizeof tags);
     const int sm = det::smoothed(x);
     if (v == uic::V_SKIM) snprintf(t, sizeof t, "%s  worth a look, not proof", tag);
     else if (x.kind == det::DRONE) snprintf(t, sizeof t, "%s  %d  RID frame", tag, sm);
@@ -1991,7 +2013,16 @@ void begin() {
   if (!sonarEnt) sonarEnt = (det::Entry *)cyd32_big_alloc(sizeof(det::Entry) * kSonarMax);
   if (!sonarRc) sonarRc = (radar::Contact *)cyd32_big_alloc(sizeof(radar::Contact) * kSonarMax);
   if (!wardRc) wardRc = (radar::Contact *)cyd32_big_alloc(sizeof(radar::Contact) * radar::kMaxContacts);
+  if (!prioQ) { void *m = cyd32_big_alloc(sizeof(banner::Queue)); if (m) prioQ = new (m) banner::Queue(); }
   buildChrome();
+  if (prioQ) prioQ->reset(lv_tick_get(), false);
+  lv_obj_add_event_cb(prioBox, [](lv_event_t *e) {
+    lv_event_stop_bubbling(e);
+    if (prioQ && prioQ->dismiss(lv_tick_get())) {
+      lv_obj_add_flag(prioBox, LV_OBJ_FLAG_HIDDEN);
+      lv_label_set_text(keyAL, cur == ui::CREATURE ? "PET/FEED" : "NEXT");
+    }
+  }, LV_EVENT_CLICKED, nullptr);
   if (!btnTimer) btnTimer = lv_timer_create(btnTick, 50, nullptr);
   show(BOOT);
 }
@@ -2028,6 +2059,29 @@ void show(Screen s) {
 void refresh() {
   nowMs = lv_tick_get();
   refreshStatus();
+  if (prioQ) {
+    det::BannerEvt evs[det::kBannerRing];
+    const int n = det::pollBanners(evs, det::kBannerRing);
+    for (int i = 0; i < n; i++) {
+      prioQ->push(banner::Event{evs[i].id, evs[i].ms, evs[i].kind, evs[i].badges, evs[i].maker});
+    }
+    const bool sup = cur == ui::BOOT || cur == ui::UPDATE_CONFIRM || cur == ui::OTA || cur == ui::PRESENCE;
+    if (prioQ->tick(nowMs, sup, det::isVisible) && prioBox) {
+      const banner::View &v = prioQ->view();
+      if (!v.visible) {
+        lv_obj_add_flag(prioBox, LV_OBJ_FLAG_HIDDEN);
+        lv_label_set_text(keyAL, cur == ui::CREATURE ? "PET/FEED" : "NEXT");
+      } else {
+        lv_obj_set_style_border_color(prioBox, C(v.style == banner::STYLE_DRONE ? COL_DRONE : CYD32_SONAR_G4), 0);
+        lv_label_set_text(prioTitle, v.title);
+        lv_label_set_text(prioAdvice, v.advice);
+        lv_obj_remove_flag(prioBox, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_foreground(prioBox);
+        raiseOtaBanner();
+        lv_label_set_text(keyAL, "CLOSE");
+      }
+    }
+  }
   switch (cur) {
     case SONAR: refreshSonar(); break;
     case CREATURE: refreshCreature(); break;

@@ -37,7 +37,8 @@ add_library(cyd32-core STATIC
   ${CYD32_REPO}/src/detections.cpp
   ${CYD32_REPO}/src/privacy.cpp
   ${CYD32_REPO}/src/bearing.cpp
-  ${CYD32_REPO}/src/signatures.cpp)
+  ${CYD32_REPO}/src/signatures.cpp
+  ${CYD32_REPO}/src/priority_banner.cpp)
 target_include_directories(cyd32-core PUBLIC "${CYD32_REPO}/include" "${CMAKE_CURRENT_SOURCE_DIR}/host-shim")
 target_link_libraries(cyd32-core PUBLIC pthread)
 

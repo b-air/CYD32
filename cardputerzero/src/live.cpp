@@ -86,7 +86,7 @@ void note_status();
 bool note_bt_line(const std::string &line);
 // Optional node link: the user's own node addresses, one per line, in
 // $CYD32_NODES or ~/.config/cyd32/nodes.txt. Absent file = feature off.
-bool load_nodes(NodeList &l) {
+bool load_nodes(cz::NodeList &l) {
   std::string path;
   if (const char *e = getenv("CYD32_NODES")) path = e;
   else if (const char *h = getenv("HOME")) path = std::string(h) + "/.config/cyd32/nodes.txt";
@@ -101,7 +101,7 @@ bool load_nodes(NodeList &l) {
 void ingest_line(const std::string &line) {
   if (line.compare(0, 5, "NODE ") == 0) {
     int idx = -1, rssi = 0;
-    if (sscanf(line.c_str() + 5, "%d %d", &idx, &rssi) == 2 && rssi >= -128 && rssi <= 0) node_rssi_note(idx, (int8_t)rssi, millis());
+    if (sscanf(line.c_str() + 5, "%d %d", &idx, &rssi) == 2 && rssi >= -128 && rssi <= 0) cz::node_rssi_note(idx, (int8_t)rssi, millis());
     return;
   }
   if (line.compare(0, 6, "FRAME ") == 0) {
@@ -399,9 +399,9 @@ bool live_start(const std::string &helper, const std::string &sysfs, std::string
   up = true;
   apply_radio();
   if (!up) { err = "helper down"; return false; }
-  node_rssi_reset();
-  NodeList nodes;
-  if (load_nodes(nodes)) transact(node_list_cmd(nodes), reply, 800);
+  cz::node_rssi_reset();
+  cz::NodeList nodes;
+  if (load_nodes(nodes)) transact(cz::node_list_cmd(nodes), reply, 800);
   err.clear();
   return true;
 }
@@ -485,7 +485,7 @@ const char *live_status() {
   static std::string s;
   char nodes[64];
   s = status;
-  if (node_rssi_line(nodes, sizeof nodes, millis())) s += std::string(" ") + nodes;
+  if (cz::node_rssi_line(nodes, sizeof nodes, millis())) s += std::string(" ") + nodes;
   return s.c_str();
 }
 const char *live_header_radio() { return header_radio(); }

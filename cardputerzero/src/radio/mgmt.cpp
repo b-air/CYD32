@@ -192,22 +192,26 @@ bool parse_monitor_frame(const uint8_t *p, size_t n, RxFrame &out) {
     char nm[33];
     copy_ssid(nm, (int)sizeof nm, ssid, ssid_len);
     if (nm[0]) remember_mac_name(mac, nm);
-    uint8_t badges = sig::wifi(mac, ssid, ssid_len);
+    uint8_t maker = sig::MAKER_NONE;
+    uint8_t badges = sig::wifi(mac, ssid, ssid_len, &maker);
     if (bearing::isRandomized(mac)) badges |= sig::RANDOM_ADDR;
     out.accepted = true;
     out.kind = rid ? det::DRONE : det::WIFI;
     out.traits = traits;
     out.badges = badges;
+    out.maker = maker;
   } else if (subtype == 13) {  // action frame: NAN Service Discovery (Remote ID) only
     // len already excludes the FCS when radiotap says it is present.
     const int body_len = (int)len > 24 ? (int)len - 24 : 0;
     if (hasRemoteIdNanAction(f + 24, body_len)) {
-      uint8_t badges = sig::wifi(mac, nullptr, 0);
+      uint8_t maker = sig::MAKER_NONE;
+      uint8_t badges = sig::wifi(mac, nullptr, 0, &maker);
       if (bearing::isRandomized(mac)) badges |= sig::RANDOM_ADDR;
       out.accepted = true;
       out.kind = det::DRONE;
       out.traits = band;
       out.badges = badges;
+      out.maker = maker;
     }
     // Other action frames stay unaccepted (node-link frames are handled apart).
   } else if (subtype == 4) {
@@ -220,12 +224,14 @@ bool parse_monitor_frame(const uint8_t *p, size_t n, RxFrame &out) {
     copy_ssid(nm, (int)sizeof nm, ssid, ssid_len);
     if (nm[0]) remember_mac_name(mac, nm);
     if (ie_len > 0) traits |= classify_ies(f + 24, ie_len, 0, false);
-    uint8_t badges = sig::wifi(mac, ssid, ssid_len);
+    uint8_t maker = sig::MAKER_NONE;
+    uint8_t badges = sig::wifi(mac, ssid, ssid_len, &maker);
     if (bearing::isRandomized(mac)) badges |= sig::RANDOM_ADDR;
     out.accepted = true;
     out.kind = det::WIFI;
     out.traits = traits;
     out.badges = badges;
+    out.maker = maker;
   }
   return true;
 }
@@ -247,11 +253,13 @@ void ingest_bss(const uint8_t mac[6], int8_t rssi, uint16_t mhz) {
   else if (mhz >= 5000 && mhz < 5925) traits |= det::traitBit(det::G5);
   const char *known = mac_name_of(mac);
   const uint8_t *named = known && known[0] ? (const uint8_t *)known : nullptr;
-  uint8_t badges = sig::wifi(mac, named, named ? (int)strlen(known) : 0);
+  uint8_t maker = sig::MAKER_NONE;
+  uint8_t badges = sig::wifi(mac, named, named ? (int)strlen(known) : 0, &maker);
   if (bearing::isRandomized(mac)) badges |= sig::RANDOM_ADDR;
   RxFrame f{};
   f.accepted = true;
   f.kind = det::WIFI;
+  f.maker = maker;
   memcpy(f.mac, mac, 6);
   f.rssi = rssi;
   f.channel = ch;
@@ -296,7 +304,7 @@ void ingest_frame(const RxFrame &f) {
     note_band(id, f.mhz);
   }
   if ((f.badges & sig::FLOCK) && f.kind != det::BLE) note_flock(id, true);
-  det::report(f.kind, mac, f.rssi, f.channel, f.traits, f.badges);
+  det::report(f.kind, mac, f.rssi, f.channel, f.traits, f.badges, f.maker);
 }
 
 void ingest_named(const uint8_t mac[6], int8_t rssi, uint16_t mhz, const char *name) {

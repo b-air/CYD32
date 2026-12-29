@@ -162,32 +162,35 @@ void promiscCb(void *buf, wifi_promiscuous_pkt_type_t type) {
     const uint8_t *ssid = nullptr;
     int ssidLen = 0;
     if (ieLen >= 2 && f[36] == 0 && f[37] <= 32 && 2 + f[37] <= ieLen) { ssid = f + 38; ssidLen = f[37]; }
-    uint8_t badges = sig::wifi(f + 10, ssid, ssidLen);
+    uint8_t maker = sig::MAKER_NONE;
+    uint8_t badges = sig::wifi(f + 10, ssid, ssidLen, &maker);
     if (bearing::isRandomized(f + 10)) badges |= sig::RANDOM_ADDR;
     if (subtype == 8 && !rid) noteBeacon(ch, rssi);
-    det::report(rid ? det::DRONE : det::WIFI, f + 10, rssi, ch, traits, badges);
+    det::report(rid ? det::DRONE : det::WIFI, f + 10, rssi, ch, traits, badges, maker);
   } else if (subtype == 13) {                  // action frame: NAN Service Discovery (Remote ID) only
     // sig_len includes the 4-byte FCS. Other action frames are ignored, never
     // counted as Wi-Fi devices.
     if (len < 24 + 4) return;
     const int bodyLen = len - 24 - 4;
     if (!hasRemoteIdNanAction(f + 24, bodyLen)) return;
-    uint8_t badges = sig::wifi(f + 10, nullptr, 0);
+    uint8_t maker = sig::MAKER_NONE;
+    uint8_t badges = sig::wifi(f + 10, nullptr, 0, &maker);
     if (bearing::isRandomized(f + 10)) badges |= sig::RANDOM_ADDR;
-    det::report(det::DRONE, f + 10, rssi, ch, band, badges);  // transmitter = addr2
+    det::report(det::DRONE, f + 10, rssi, ch, band, badges, maker);  // transmitter = addr2
   } else if (subtype == 4) {                   // probe request (client device)
     const int ieLen = len > 28 ? len - 24 - 4 : 0;
     uint8_t traits = band;
     if (ieLen > 0) traits |= classifyWifiIes(f + 24, ieLen, 0, false);
-    uint8_t badges = sig::wifi(f + 10, nullptr, 0);
+    uint8_t maker = sig::MAKER_NONE;
+    uint8_t badges = sig::wifi(f + 10, nullptr, 0, &maker);
     if (bearing::isRandomized(f + 10)) badges |= sig::RANDOM_ADDR;  // probe MAC randomization
-    det::report(det::WIFI, f + 10, rssi, ch, traits, badges);
+    det::report(det::WIFI, f + 10, rssi, ch, traits, badges, maker);
   }
   // Frame contents (SSID, payload) are not kept: only classification bits are stored.
 }
 
 // Badge bits from the advertisement (signatures.h). Nothing is stored.
-uint8_t classifyBle(NimBLEAdvertisedDevice *d) {
+uint8_t classifyBle(NimBLEAdvertisedDevice *d, const uint8_t mac[6], bool addrRandom, uint8_t &maker) {
   uint16_t uu[8];
   int nu = 0;
   auto add = [&](const NimBLEUUID &u) {
@@ -198,7 +201,8 @@ uint8_t classifyBle(NimBLEAdvertisedDevice *d) {
   std::string md, name;
   if (d->haveManufacturerData()) md = d->getManufacturerData();
   if (d->haveName()) name = d->getName();
-  return sig::ble(reinterpret_cast<const uint8_t *>(md.data()), md.size(), uu, nu, name.empty() ? nullptr : name.c_str());
+  return sig::ble(reinterpret_cast<const uint8_t *>(md.data()), md.size(), uu, nu,
+                  name.empty() ? nullptr : name.c_str(), mac, addrRandom, &maker);
 }
 
 class BleCb : public NimBLEAdvertisedDeviceCallbacks {
@@ -210,12 +214,14 @@ class BleCb : public NimBLEAdvertisedDeviceCallbacks {
     for (int i = 0; i < 6; i++) mac[i] = n[5 - i];
     // ASTM F3411 Remote ID over BLE: service data UUID 0xFFFA.
     const bool rid = d->haveServiceData() && d->getServiceDataUUID().equals(NimBLEUUID((uint16_t)0xFFFA));
-    uint8_t badges = rid ? 0 : classifyBle(d);
+    const bool addrRandom = d->getAddressType() != BLE_ADDR_PUBLIC;
+    uint8_t maker = sig::MAKER_NONE;
+    uint8_t badges = rid ? 0 : classifyBle(d, mac, addrRandom, maker);
     // Random address that is not "static random" (top bits 11): a resolvable
     // or non-resolvable private address, which rotates.
     if (d->getAddressType() == BLE_ADDR_RANDOM && (mac[0] >> 6) != 3) badges |= sig::RANDOM_ADDR;
     const uint8_t traits = (badges & sig::TRK) ? det::traitBit(det::TRK) : 0;
-    det::report(rid ? det::DRONE : det::BLE, mac, d->getRSSI(), 0, traits, badges);
+    det::report(rid ? det::DRONE : det::BLE, mac, d->getRSSI(), 0, traits, badges, maker);
   }
 };
 BleCb bleCb;

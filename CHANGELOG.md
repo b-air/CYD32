@@ -11,6 +11,31 @@ Install steps: [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Unreleased
 
+- Additional passive maker signatures verified against the IEEE MA-L and
+  Bluetooth SIG registries: Verkada (`E0:A7:00`, `0xFD3A`/`0xFD3B`/`0xFC2C`),
+  Redflex (`00:30:7E`), Snap Spectacles (`0x03C2`, `0xFE45`, `98:A4:0E`),
+  Teal Drones (`B0:30:C8`, kept as Wi-Fi/BLE and never counted as Remote ID
+  without an ASTM F3411 frame), and PLAUD (`0x0FB2`, `9C:06:CF`, marked low
+  confidence, silent and excluded from banners until observed on the air).
+- Apple Find My (`0x004C` type `0x12`) now checks the payload length and
+  status byte (`status & 0x30`): AirPods (`0x30`) and short near-owner
+  frames with type `0x00` are ignored. A full separated frame (`0x19`) with
+  type `0x00` is ambiguous, because OpenHaystack-style trackers send status
+  `0x00` too, so it is kept as low-confidence `TRK` (silent, no banner).
+  AirTag (`0x10`) and third-party Find My /
+  AirTag 2 trackers (`0x20`) stay high-confidence `TRK` in both separated
+  (`0x19`) and near-owner (`0x02`) frames. Truncated frames are ignored.
+- Sober priority banner on CYD (320x240), StopWatch (466x466 round, tap or
+  short A with `CLOSE` caption) and CardputerZero (320x170, short Esc):
+  announced at most once per device in the 24 h / 384-entry RAM table, grouped
+  into a single summary when multiple signals arrive, suppressed during boot,
+  OTA, PRESENCE and help/ESC overlays, and never shown for low-confidence,
+  SKIM or unconfirmed PLAUD signals.
+- Device lists and details show `SNAP` instead of `META` for a Snap device.
+- CardputerZero UI: qualify `NodeList` and the node RSSI helpers with `cz::`
+  in `live.cpp` (they are used from an anonymous namespace). Without this the
+  UI target does not compile on main; the CI job builds with the UI off.
+
 - Remote ID (ASTM F3411) over Wi-Fi NAN is detected: a Management Action frame
   (subtype 13) carrying a NAN Service Discovery Frame whose Service Descriptor
   Attribute has the OpenDroneID Service ID is counted as a drone, on the CYD,
