@@ -82,6 +82,19 @@ add_test(NAME banner COMMAND cyd32-banner-test)
 add_executable(cyd32-banner-wiring-test src/test_banner_wiring.cpp)
 add_test(NAME banner-wiring COMMAND cyd32-banner-wiring-test "${CYD32_REPO}")
 
+add_custom_command(
+  OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/stopwatch_button.inc"
+  COMMAND ${CMAKE_COMMAND} "-DSOURCE=${CYD32_REPO}/src/ui_round.cpp" "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/stopwatch_button.inc"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/extract_stopwatch_button.cmake"
+  DEPENDS "${CYD32_REPO}/src/ui_round.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/tools/extract_stopwatch_button.cmake"
+  VERBATIM)
+add_executable(cyd32-banner-fixes-test src/test_banner_fixes.cpp "${CMAKE_CURRENT_BINARY_DIR}/stopwatch_button.inc")
+target_include_directories(cyd32-banner-fixes-test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(cyd32-banner-fixes-test PRIVATE cyd32-core)
+add_test(NAME banner-plaud COMMAND cyd32-banner-fixes-test plaud)
+add_test(NAME banner-expiry COMMAND cyd32-banner-fixes-test expiry "${CYD32_REPO}")
+add_test(NAME banner-stopwatch-button COMMAND cyd32-banner-fixes-test button)
+
 if(CYD32_BUILD_UI)
   if(CYD32_DISPLAY STREQUAL "fbdev")
     set(CYD32_LV_SDL 0)

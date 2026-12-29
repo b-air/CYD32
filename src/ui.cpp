@@ -128,7 +128,7 @@ void refreshPrio(uint32_t now) {
     if (!prioQ->push(banner::Event{evs[i].id, evs[i].ms, evs[i].kind, evs[i].badges, evs[i].maker})) det::deferBanner(evs[i].id);
   }
   const bool sup = cur == ui::BOOT || cur == ui::UPDATE_CONFIRM || cur == ui::OTA || cur == ui::PRESENCE;
-  if (prioQ->tick(now, sup, det::isVisible)) syncPrioUi();
+  if (prioQ->tick(now, sup, det::isVisible, det::deferBanner)) syncPrioUi();
 }
 // 5 px top-left chamfer on the phosphor tab buttons (cut in the bar colour,
 // idle buttons get a G2 diagonal to close the outline).

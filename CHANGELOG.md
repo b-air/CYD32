@@ -37,6 +37,13 @@ Install steps: [docs/INSTALL.md](docs/INSTALL.md).
   announced on a later sighting, still grouped and rate-limited. A reliable
   signal keeps its banner when the same device also carries SKIM; SKIM still
   silences the device.
+- A device first heard as unconfirmed PLAUD and later seen with reliable
+  evidence, or the reverse, keeps the banner and beep of that reliable
+  evidence. PLAUD alone stays silent and without a banner.
+- A banner event removed from the queue after 60 s without being shown can be
+  announced again when its device is heard again, with the same delays.
+- StopWatch: pressing A during the first 400 ms of a banner no longer changes
+  the screen.
 - Device lists and details show `SNAP` instead of `META` for a Snap device.
 - `cardputerzero/src/live.cpp` (necessary build fix outside the initial scope):
   qualify `NodeList` and the node RSSI helpers with `cz::`

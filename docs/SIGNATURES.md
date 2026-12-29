@@ -82,13 +82,17 @@ frame (Wi-Fi Beacon IE, Wi-Fi NAN Action, or BLE service data `0xFFFA`).
   so a device first heard as `LOW_CONF` and later confirmed at high
   confidence gets its banner once on upgrade.
 - `LOW_CONF`, `SKIM`-only and unconfirmed `PLAUD` never trigger a banner.
+- If separate advertisements from the same device carry an unconfirmed
+  `PLAUD` hint and other reliable evidence, in either order, the reliable
+  evidence keeps its banner and beep. `SKIM` still silences the device.
 - The detection buffer and the UI queue hold 16 events each. A device that
   does not fit stays unannounced and is retried on a later sighting. The
   displayed count is the number of events actually queued.
 - All three UIs use `millis()`, the clock that dates detection events.
 - Suppressed during `BOOT`, `UPDATE_CONFIRM`, `OTA`, `PRESENCE`, and
   CardputerZero help / ESC overlays; pending items older than 60 s or no longer
-  visible are dropped on exit.
+  visible are dropped on exit. Such an item was never shown, so a later
+  sighting can announce it again, respecting the boot grace and cooldown.
 - Multiple arrivals during boot grace (15 s) or while a banner is showing /
   cooling down (10 s) collapse into a single summary banner.
 

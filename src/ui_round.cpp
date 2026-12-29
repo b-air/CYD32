@@ -521,7 +521,13 @@ void btnTick(lv_timer_t *) {
     else goHome();
     return;
   }
-  if (hw::btnAClicked()) { if (prioQ && prioQ->dismiss(millis())) { lv_obj_add_flag(prioBox, LV_OBJ_FLAG_HIDDEN); lv_label_set_text(keyAL, cur == ui::CREATURE ? "PET/FEED" : "NEXT"); } else goNext(); }
+  if (hw::btnAClicked()) {
+    if (prioQ && prioQ->visible()) {
+      // While a banner is visible, A belongs to it. During the guard time the
+      // press is absorbed instead of changing the screen.
+      if (prioQ->dismiss(millis())) { lv_obj_add_flag(prioBox, LV_OBJ_FLAG_HIDDEN); lv_label_set_text(keyAL, cur == ui::CREATURE ? "PET/FEED" : "NEXT"); }
+    } else goNext();
+  }
   if (hw::btnBClicked()) doSelect();
 }
 
@@ -2066,7 +2072,7 @@ void refresh() {
       if (!prioQ->push(banner::Event{evs[i].id, evs[i].ms, evs[i].kind, evs[i].badges, evs[i].maker})) det::deferBanner(evs[i].id);
     }
     const bool sup = cur == ui::BOOT || cur == ui::UPDATE_CONFIRM || cur == ui::OTA || cur == ui::PRESENCE;
-    if (prioQ->tick(millis(), sup, det::isVisible) && prioBox) {
+    if (prioQ->tick(millis(), sup, det::isVisible, det::deferBanner) && prioBox) {
       const banner::View &v = prioQ->view();
       if (!v.visible) {
         lv_obj_add_flag(prioBox, LV_OBJ_FLAG_HIDDEN);

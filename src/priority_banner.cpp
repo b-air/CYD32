@@ -71,7 +71,8 @@ bool Queue::push(const Event &ev) {
   return true;
 }
 
-void Queue::pruneStale(uint32_t now, bool (*isVisible)(uint32_t id, uint32_t now)) {
+void Queue::pruneStale(uint32_t now, bool (*isVisible)(uint32_t id, uint32_t now),
+                       void (*onExpired)(uint32_t id)) {
   int w = 0;
   for (int i = 0; i < pendingN_; i++) {
     const bool fresh = (uint32_t)(now - pending_[i].ms) <= kVisibleMs;
@@ -79,6 +80,8 @@ void Queue::pruneStale(uint32_t now, bool (*isVisible)(uint32_t id, uint32_t now
     if (vis && fresh) {
       if (w != i) pending_[w] = pending_[i];
       w++;
+    } else if (onExpired) {
+      onExpired(pending_[i].id);
     }
   }
   pendingN_ = w;
@@ -97,7 +100,8 @@ void Queue::showNext(uint32_t now) {
   shownAt_ = now;
 }
 
-bool Queue::tick(uint32_t now, bool suppressed, bool (*isVisible)(uint32_t id, uint32_t now)) {
+bool Queue::tick(uint32_t now, bool suppressed, bool (*isVisible)(uint32_t id, uint32_t now),
+                 void (*onExpired)(uint32_t id)) {
   bool changed = false;
   if (cur_.visible) {
     if (suppressed || (uint32_t)(now - shownAt_) >= kDurationMs) {
@@ -112,7 +116,7 @@ bool Queue::tick(uint32_t now, bool suppressed, bool (*isVisible)(uint32_t id, u
   // Group the first kBootGraceMs after boot before showing the first banner.
   if ((uint32_t)(now - bootMs_) < kBootGraceMs) return false;
   if (everClosed_ && (uint32_t)(now - closedAt_) < kCooldownMs) return false;
-  pruneStale(now, isVisible);
+  pruneStale(now, isVisible, onExpired);
   if (pendingTotal_ == 0) return false;
   showNext(now);
   return true;

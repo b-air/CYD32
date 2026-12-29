@@ -147,7 +147,14 @@ void report(Kind k, const uint8_t mac[6], int8_t dbm, uint8_t ch, uint8_t traits
   const bool newHigh = (badges & kTagBits) != 0 && (badges & sig::LOW_CONF) == 0;
   e.badges |= badges;
   if (hadHigh || newHigh) e.badges &= (uint8_t)~sig::LOW_CONF;
-  if (maker != sig::MAKER_NONE && (e.maker == sig::MAKER_NONE || newHigh)) e.maker = maker;
+  if (e.maker == sig::MAKER_PLAUD && newHigh && maker != sig::MAKER_PLAUD) {
+    // Separate reliable evidence replaces the unconfirmed PLAUD hint.
+    e.maker = maker;
+  } else if (maker == sig::MAKER_PLAUD && hadHigh) {
+    // A later PLAUD hint does not hide reliable evidence already received.
+  } else if (maker != sig::MAKER_NONE && (e.maker == sig::MAKER_NONE || newHigh)) {
+    e.maker = maker;
+  }
   e.traits |= traits;
   e.rssiQ4 = rssi::emaStep(e.rssiQ4, fresh, dbm);
   if (fresh) { e.trailN = 0; e.trailMs = now; }

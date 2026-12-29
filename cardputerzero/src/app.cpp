@@ -275,7 +275,7 @@ void refresh_prio() {
     if (!prioQ.push(banner::Event{evs[i].id, evs[i].ms, evs[i].kind, evs[i].badges, evs[i].maker})) det::deferBanner(evs[i].id);
   }
   const bool sup = page == PG_PRESENCE || help_box != nullptr || esc_box != nullptr;
-  if (prioQ.tick(millis(), sup, det::isVisible)) sync_prio_ui();
+  if (prioQ.tick(millis(), sup, det::isVisible, det::deferBanner)) sync_prio_ui();
 }
 
 void show_esc_hint() {

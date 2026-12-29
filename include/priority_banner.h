@@ -67,7 +67,9 @@ class Queue {
   // true if the device is still visible (within kVisibleMs); nullptr treats
   // events newer than kVisibleMs as visible.
   // Returns true if the displayed View changed.
-  bool tick(uint32_t now, bool suppressed, bool (*isVisible)(uint32_t id, uint32_t now) = nullptr);
+  // onExpired is called for each pending event removed without being shown.
+  bool tick(uint32_t now, bool suppressed, bool (*isVisible)(uint32_t id, uint32_t now) = nullptr,
+            void (*onExpired)(uint32_t id) = nullptr);
   // True when a banner is active and past the 400 ms accidental-dismiss guard.
   bool canDismiss(uint32_t now) const;
   // Dismiss the active banner (if visible and past guard, or force=true).
@@ -78,7 +80,8 @@ class Queue {
   uint16_t pendingCount() const { return pendingTotal_; }
 
  private:
-  void pruneStale(uint32_t now, bool (*isVisible)(uint32_t id, uint32_t now));
+  void pruneStale(uint32_t now, bool (*isVisible)(uint32_t id, uint32_t now),
+                  void (*onExpired)(uint32_t id));
   void showNext(uint32_t now);
   View cur_{};
   Event pending_[kQueueMax]{};
